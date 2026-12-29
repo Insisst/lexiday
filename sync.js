@@ -119,6 +119,11 @@
     script.onload=ok;script.onerror=no;script.src=URL.createObjectURL(new Blob([s],{type:'text/javascript'}));document.body.append(script)
    })))
    window.studyDB.scripts=null;started=true;display(other?'版本待核对':pending?'等待同步':base?'已同步':'已连接')
+   if(!pending&&!base&&!other&&localStorage.getItem('ciyu.cet6.2')&&!localStorage.getItem(key+'.migrated')){
+    const ok=confirm('本浏览器里有旧版学习记录，当前云端账号尚无进度。将旧记录导入这个账号并同步吗？')
+    if(ok){await online.replace(localStorage.getItem('ciyu.cet6.2'));return}
+    localStorage.setItem(key+'.migrated','skip')
+   }
    if(pending)sync()
    
    window.addEventListener('online',sync)
