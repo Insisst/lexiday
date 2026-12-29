@@ -3,7 +3,11 @@ const el=id=>document.getElementById(id)
 const message=s=>el('message').textContent=s
 if(window.top!==window.self){document.body.textContent='请在独立标签页打开词屿。';return}
 const cfg=window.CIYU_CONFIG
-const client=cfg&&window.supabase.createClient(cfg.url,cfg.key,{auth:{storageKey:'ciyu.auth.'+new URL(cfg.url).hostname,detectSessionInUrl:false,flowType:'pkce'}})
+const client=cfg&&window.supabase.createClient(cfg.url,cfg.key,{global:{fetch:(url,options={})=>{
+ const writing=String(url).endsWith('/rpc/ciyu_sync')&&typeof options.body==='string'&&options.body.includes('"body":"')
+ const keepalive=writing&&new Blob([options.body]).size<56000
+ return fetch(url,{...options,cache:'no-store',keepalive})
+}},auth:{storageKey:'ciyu.auth.'+new URL(cfg.url).hostname,detectSessionInUrl:false,flowType:'pkce'}})
 const hash=window.CIYU_PACK
 let account,opened=false
 const vault=client?.storage.from('ciyu-study')
@@ -27,17 +31,22 @@ async function request(path,data){
  if(result.scope!==account.id)throw Error('账号发生变化。')
  return result
 }
+async function previous(version_no){
+ const {data,error}=await client.rpc('ciyu_previous',{account:account.id,version_no}).abortSignal(AbortSignal.timeout(12000))
+ if(error)throw Error('无法读取历史版本')
+ return data
+}
 async function open(blob){
  message('正在检查资料和学习进度…')
  await check(blob)
  const [html,css,sg,scripts]=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).json()
- window.studyDB={request,email:account.email,logout,scripts}
+ window.studyDB={request,previous,email:account.email,logout,scripts}
  const style=document.createElement('style');style.textContent=css
  const sheet=document.createElement('style');sheet.id='sgSheet';sheet.media='not all';sheet.textContent=sg
  document.head.append(style,sheet)
  el('welcome').remove()
  document.body.innerHTML=html
- const boot=document.createElement('script');boot.src='sync.js?v=guard1';document.body.append(boot);opened=true
+ const boot=document.createElement('script');boot.src='sync.js?v=progress2';document.body.append(boot);opened=true
 }
 function failed(msg){
  message(msg);el('again').hidden=false
@@ -49,7 +58,7 @@ async function start(){
  if(error||!user){el('leave').hidden=false;return failed('登录已过期或网络异常，请重试或退出后重新登录。')}
  account=user
  el('leave').hidden=false
- await request('/api/sync?since=0')
+
  const cache=window.caches&&await caches.open('ciyu-'+account.id).catch(()=>null)
  const cacheKey=new URL('private/'+file(),location.href).href
  const cached=await cache?.match(cacheKey)
