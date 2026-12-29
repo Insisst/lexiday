@@ -85,15 +85,12 @@ el('leave').onclick=logout
 el('login').onsubmit=async e=>{
  e.preventDefault()
  const form=e.currentTarget,credentials=Object.fromEntries(new FormData(form))
- const register=e.submitter?.value==='register'
  form.querySelectorAll('button').forEach(b=>b.disabled=true)
  try{
-  message('正在验证邮箱…')
-  const {data,error}=register?await client.auth.signUp({...credentials,options:{emailRedirectTo:location.origin+location.pathname}}):await client.auth.signInWithPassword(credentials)
-  if(error?.status===429)return message('请求太频繁，请稍后再试。已激活的邮箱请直接登录。')
-  if(error?.code==='email_not_confirmed')return message('请先打开验证邮件中的链接，再回到这里登录。')
-  if(error)return message(register?'仅限绑定邮箱激活。已激活请直接登录。':'登录失败，请检查邮箱、密码及邮箱验证状态。')
-  if(!data.session)return message('请点击验证邮件中的链接，再回到这个页面登录。如果验证后跳转的页面打不开，也可以直接回来登录。')
+  message('正在登录…')
+  const {data,error}=await client.auth.signInWithPassword(credentials)
+  if(error?.status===429)return message('登录请求过于频繁，请稍后再试。')
+  if(error||!data.session)return message('登录失败，请检查账号和密码。')
   location.reload()
  }catch{message('请检查网络后重试。')}
  finally{form.querySelectorAll('button').forEach(b=>b.disabled=false)}

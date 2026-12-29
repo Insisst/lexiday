@@ -26,11 +26,11 @@ button.secondary{background:#eff6f3;color:#146855}
 <header><svg viewBox="0 0 40 40" fill="none"><rect width="40" height="40" rx="12" fill="#126550"/><circle cx="26" cy="12" r="4" fill="#f8d597"/><path d="M6 26 Q16 7 23 23 Q29 17 34 26Z" fill="white"/><path d="M10 30h20" stroke="#a7dcbe" stroke-width="2"/></svg>词屿</header>
 <form id="login" hidden>
 <h1>从上次停下的地方继续</h1>
-<p>仅限站主使用。首次登录请填写绑定邮箱和新密码，再点击「首次激活」。</p>
-<label>邮箱<input type="email" name="email" required autocomplete="username"></label>
+<p>个人学习空间 · 使用账号和密码登录，自动同步学习进度。</p>
+<label>账号<input placeholder="绑定的邮箱" type="email" name="email" required autocomplete="username"></label>
 <label>密码<input type="password" placeholder="至少 8 位" name="password" required minlength="8" autocomplete="current-password"></label>
 <button type="submit">登录</button>
-<button type="submit" value="register" class="secondary">首次激活</button>
+
 </form>
 <section id="upload" hidden>
 <h1>导入学习资料</h1><p>选择电脑上的「词屿学习资料.ciyu」。只需上传一次，其他设备登录后会自动读取。该文件会存放在你的私有资料库中。</p>
@@ -40,5 +40,5 @@ button.secondary{background:#eff6f3;color:#146855}
 <button id="again" hidden>重新连接</button>
 <button id="leave" class="secondary" hidden>退出登录</button>
 </main>
-<script src="config.js"></script><script src="pack.js"></script><script src="supabase.js"></script><script src="login.js?v=owner1"></script>
+<script src="config.js"></script><script src="pack.js"></script><script src="supabase.js"></script><script src="login.js?v=owner2"></script>
 </body></html>
