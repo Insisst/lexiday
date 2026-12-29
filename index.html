@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' https://jrfnlknchonqtmwflgox.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>词屿 · 云端学习</title>
 <style id="welcome">
@@ -29,7 +30,12 @@ button.secondary{background:#eff6f3;color:#146855}
 <p>个人学习空间 · 使用账号和密码登录，自动同步学习进度。</p>
 <label>账号<input placeholder="绑定的邮箱" type="email" name="email" required autocomplete="username"></label>
 <label>密码<input type="password" placeholder="至少 8 位" name="password" required minlength="8" autocomplete="current-password"></label>
-<button type="submit">登录</button>
+<div id="changeFields" hidden>
+<label>新密码<input name="newpass" type="password" autocomplete="new-password" placeholder="至少 12 位，请勿与其他网站重复" minlength="12" maxlength="72" disabled required></label>
+<label>确认新密码<input name="confirm" type="password" autocomplete="new-password" minlength="12" maxlength="72" disabled required></label>
+</div>
+<button type="submit" id="submitLogin">登录</button>
+<button type="button" id="toggleChange" class="secondary">修改密码</button>
 
 </form>
 <section id="upload" hidden>
@@ -40,5 +46,5 @@ button.secondary{background:#eff6f3;color:#146855}
 <button id="again" hidden>重新连接</button>
 <button id="leave" class="secondary" hidden>退出登录</button>
 </main>
-<script src="config.js"></script><script src="pack.js"></script><script src="supabase.js"></script><script src="login.js?v=owner2"></script>
+<script src="config.js"></script><script src="pack.js"></script><script src="supabase.js"></script><script src="login.js?v=guard1"></script>
 </body></html>

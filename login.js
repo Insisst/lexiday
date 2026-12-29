@@ -1,6 +1,7 @@
 ;(()=>{
 const el=id=>document.getElementById(id)
 const message=s=>el('message').textContent=s
+if(window.top!==window.self){document.body.textContent='请在独立标签页打开词屿。';return}
 const cfg=window.CIYU_CONFIG
 const client=cfg&&window.supabase.createClient(cfg.url,cfg.key,{auth:{storageKey:'ciyu.auth.'+new URL(cfg.url).hostname,detectSessionInUrl:false,flowType:'pkce'}})
 const hash=window.CIYU_PACK
@@ -15,6 +16,7 @@ async function check(blob){
 async function logout(){
  const {error}=await client.auth.signOut({scope:'local'})
  if(error)return alert('退出失败，请检查网络。')
+ if(account&&window.caches)await caches.delete('ciyu-'+account.id).catch(()=>{})
  location.reload()
 }
 async function request(path,data){
@@ -35,14 +37,14 @@ async function open(blob){
  document.head.append(style,sheet)
  el('welcome').remove()
  document.body.innerHTML=html
- const boot=document.createElement('script');boot.src='sync.js';document.body.append(boot);opened=true
+ const boot=document.createElement('script');boot.src='sync.js?v=guard1';document.body.append(boot);opened=true
 }
 function failed(msg){
  message(msg);el('again').hidden=false
 }
 async function start(){
  const {data:{session}}=await client.auth.getSession()
- if(!session){el('login').hidden=false;message('');return}
+ if(!session||location.hash==='#password'){el('login').hidden=false;message('');return}
  const {data:{user},error}=await client.auth.getUser()
  if(error||!user){el('leave').hidden=false;return failed('登录已过期或网络异常，请重试或退出后重新登录。')}
  account=user
@@ -82,11 +84,50 @@ async function start(){
 }
 el('again').onclick=()=>location.reload()
 el('leave').onclick=logout
+function setChange(on){
+ const form=el('login')
+ el('changeFields').hidden=!on
+ for(const field of el('changeFields').querySelectorAll('input')){field.disabled=!on;field.value=''}
+ form.querySelector('h1').textContent=on?'修改密码':'从上次停下的地方继续'
+ form.querySelector('p').textContent=on?'请先确认其他设备已同步。修改后需要重新登录。':'个人学习空间 · 使用账号和密码登录，自动同步学习进度。'
+ form.elements.password.placeholder=on?'输入当前密码':'至少 8 位'
+ el('toggleChange').textContent=on?'返回登录':'修改密码'
+ el('submitLogin').textContent=on?'保存新密码':'登录'
+ message('')
+}
+if(location.hash==='#password')setChange(true)
+el('toggleChange').onclick=()=>{
+ if(!el('changeFields').hidden&&location.hash==='#password'){location.replace(location.pathname);return}
+ setChange(el('changeFields').hidden)
+}
 el('login').onsubmit=async e=>{
  e.preventDefault()
- const form=e.currentTarget,credentials=Object.fromEntries(new FormData(form))
+ const form=e.currentTarget
+ const {email,password,newpass,confirm}=Object.fromEntries(new FormData(form))
+ const credentials={email,password}
+ if(newpass!==undefined){
+  if(newpass!==confirm)return message('两次输入的新密码不一致。')
+  if(newpass===password||newpass.trim().length<12||new TextEncoder().encode(newpass).length>72)return message('请使用不同于当前密码的新密码，至少 12 位，最多 72 字节。')
+ }
  form.querySelectorAll('button').forEach(b=>b.disabled=true)
  try{
+  if(newpass!==undefined){
+   message('正在验证当前密码…')
+   const auth=window.supabase.createClient(cfg.url,cfg.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'ciyu-password-change'}}).auth
+   const verified=await auth.signInWithPassword(credentials)
+   if(verified.error)return message(verified.error.status===429?'尝试过于频繁，请稍后再试。':'请检查账号和当前密码。')
+   try{
+    const changed=await auth.updateUser({password:newpass})
+    if(changed.error)return message('未能修改密码，请检查网络或更换新密码重试。')
+    form.reset()
+    const ended=await auth.signOut({scope:'global'})
+    await client.auth.signOut({scope:'local'})
+    history.replaceState(null,'',location.pathname)
+    setChange(false)
+    message(ended.error?'已修改密码，请检查其他设备的登录状态。':'已修改密码，请用新密码登录。')
+   }finally{await auth.signOut({scope:'local'}).catch(()=>{})}
+   return
+  }
   message('正在登录…')
   const {data,error}=await client.auth.signInWithPassword(credentials)
   if(error?.status===429)return message('登录请求过于频繁，请稍后再试。')
@@ -106,40 +147,6 @@ el('send').onclick=async()=>{
   await open(blob)
  }catch(e){message(e.message)}
  finally{if(el('send'))el('send').disabled=false}
-}
-if(!cfg){
- const key='ciyu.preview.'+hash
- const fileKey=new URL('preview/'+hash,location.href).href
- el('upload').hidden=false
- el('upload').querySelector('h1').textContent='在此设备开始学习'
- el('upload').querySelector('p').textContent='云数据库等待授权。选择「词屿学习资料.ciyu」即可在本浏览器使用，当前进度仅保存在这台设备。'
- el('send').textContent='打开学习资料'
- message('资料包不会上传。云同步启用后，可通过备份管理导入这里的记录。')
- async function localOpen(blob){
-  await check(blob)
-  const [html,css,sg,scripts]=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).json()
-  const style=document.createElement('style');style.textContent=css
-  const sheet=document.createElement('style');sheet.id='sgSheet';sheet.media='not all';sheet.textContent=sg
-  document.head.append(style,sheet)
-  el('welcome').remove();document.body.innerHTML=html
-  for(const source of scripts){
-   const tag=document.createElement('script')
-   tag.textContent=source;document.body.append(tag);tag.remove()
-  }
-  const bar=document.createElement('button')
-  bar.className='onlineStrip';bar.dataset.do='snapshots';bar.textContent='仅本浏览器保存 · 备份管理'
-  document.querySelector('#app')?.prepend(bar)
- }
- el('send').onclick=async()=>{
-  try{
-   const blob=el('archive').files[0]
-   await check(blob)
-   if(window.caches)await caches.open(key).then(c=>c.put(fileKey,new Response(blob))).catch(()=>{})
-   await localOpen(blob)
-  }catch(e){if(el('message'))message(e.message)}
- }
- if(window.caches)caches.open(key).then(c=>c.match(fileKey)).then(async r=>{if(r)await localOpen(await r.blob())}).catch(()=>{})
- return
 }
 client.auth.onAuthStateChange((event,session)=>{
  if(opened&&(!session||session.user.id!==account.id))location.reload()
