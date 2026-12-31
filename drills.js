@@ -70,13 +70,16 @@ function updateCaption(){
 }
 function clozeOpen(from){
  if(from&&wordSources.some(([k])=>k===from))pool=from
- if(!index){
-  panel('语境填词','<div class="dr-empty" data-dr-wait role="status">正在从本机词库中挑选可用例句与搭配…</div>','word')
-  const wait=modal.querySelector('[data-dr-wait]')
-  buildIndex().then(()=>{if(wait.isConnected&&modal.open)wordSetup()})
- }else wordSetup()
+ withIndex(wordSetup)
+}
+function withIndex(ready){
+ if(index)return ready()
+ panel('语境填词','<div class="dr-empty" data-dr-wait role="status">正在从本机词库中挑选可用例句与搭配…</div>','word')
+ const wait=modal.querySelector('[data-dr-wait]')
+ buildIndex().then(()=>{if(wait.isConnected&&modal.open)ready()})
 }
 function wordSetup(){
+ if(!index)return withIndex(wordSetup)
  const r=round(),remain=missedCodes().length,avail=candidates().length
  const amount=Math.min(size,avail)
  const resume=unfinished(r)?button('continue',`${icon('play',16)}继续上次 · 已答 ${r.answers.length} / ${r.items.length}`,'dr-main dr-resume'):''
@@ -94,6 +97,7 @@ function wordSetup(){
   `<div class="dr-foot"><span>今日独立答对 ${number(day().clozeHit)} / ${number(day().clozeTotal)}</span>${previous}</div>`,'word')
 }
 function startWords(items){
+ if(!items&&!index)return withIndex(()=>startWords())
  const r=round()
  if(unfinished(r)&&!confirm('另开一组会替换上次未完成的填词练习。已经提交的成绩和待巩固题都会保留，继续吗？'))return
  if(!items){
@@ -106,7 +110,8 @@ function startWords(items){
  }
  if(!items.length)return wordSetup()
  if(!db.cloze||typeof db.cloze!=='object'||Array.isArray(db.cloze))db.cloze={}
- db.cloze.round={items,answers:[]}
+ db.cloze.round={items,answers:[],pool,kind,size,updated:Date.now()}
+ refreshOnClose=true
  wordQuestion()
  saveProgress();updateCaption()
 }
@@ -134,6 +139,8 @@ function revealHint(){
   const active=round()
   if(!active||active.answers.length!==currentPrompt.pos||active.items[currentPrompt.pos]!==currentPrompt.r.items[currentPrompt.pos])return wordSetup()
   active.hinted=currentPrompt.pos
+  active.updated=Date.now()
+  refreshOnClose=true
   saveProgress()
  }
  const word=currentPrompt.q.word
@@ -156,6 +163,7 @@ function answerWord(skip){
  const helped=hint||r.hinted===pos
  const score=correct?(helped?2:1):0
  r.answers.push(score)
+ r.updated=Date.now()
  delete r.hinted
  if(!db.cloze.wrong||typeof db.cloze.wrong!=='object'||Array.isArray(db.cloze.wrong))db.cloze.wrong={}
  const d=activeDay(),wrong=db.cloze.wrong
@@ -230,39 +238,59 @@ function trackAnswers(){
   reviewCache=null
  }
 }
-function getReviews(){
+function getReviews(complete=true){
  const today=core.dayNumber(),g=db.grid,latest=g?.activity?.at(-1)
- if(reviewCache?.stats!==g?.stats||reviewCache?.today!==today||reviewCache?.latest!==latest){
-  const rows=core.reviewRows(g,gridIndex,today)
-  reviewCache={stats:g?.stats,today,latest,rows,due:rows.reduce((n,x)=>n+(x.status==='due'),0)}
+ if(reviewCache?.stats!==g?.stats||reviewCache?.today!==today||reviewCache?.latest!==latest||reviewCache?.bankSize!==gridIndex.size){
+  reviewCache=core.reviewIndex(g,gridIndex,today)
+  Object.assign(reviewCache,{stats:g?.stats,latest,bankSize:gridIndex.size,previews:new Map()})
  }
+ if(complete)reviewCache.advance()
  return reviewCache
 }
-function filteredReviews(){
- const common=getReviews()
- const rows=subject<0?common.rows:common.rows.filter(x=>x.q.group===subject)
- return {rows,today:common.today,all:common.rows}
+function preview(data=getReviews()){
+ if(!data.previews.has(subject))data.previews.set(subject,core.reviewPreview(data,subject))
+ return data.previews.get(subject)
+}
+function chapters(){
+ const data=getReviews()
+ if(!data.ordered)data.ordered=[...data.chapters.values()]
+  .map(g=>({...g,subject:sgSections[g.group]}))
+  .sort((a,b)=>b.wrong.length-a.wrong.length||a.hit/a.n-b.hit/b.n||b.n-a.n)
+ return data.ordered
+}
+function captionReviews(nav){
+ const data=getReviews(false)
+ function update(){
+  if(!nav.isConnected||data!==reviewCache)return
+  const start=performance.now()
+  while(!data.advance(200)){
+   if(performance.now()-start>=4){schedule();return}
+  }
+  const weak=nav.querySelector('[data-cyu=gaps] small'),retest=nav.querySelector('[data-drill=review] small')
+  if(weak&&data.weakCount)weak.textContent=data.weakCount+' 章待巩固'
+  if(retest&&data.due)retest.textContent='国网 · 到期 '+data.due+' 题'
+ }
+ function schedule(){
+  if(window.requestIdleCallback)window.requestIdleCallback(update,{timeout:180})
+  else setTimeout(update,12)
+ }
+ if(data.complete)queueMicrotask(update)
+ else schedule()
 }
 function reviewPanel(reset=false){
  if(window.CiyuOnline?.loadingBank||!sgBank.length)return notify('题库加载完成后即可复测')
  if(reset){subject=-1;scope='mix';shownRows=6}
- const {rows,today,all}=filteredReviews()
- const count={wrong:0,due:0,later:0,done:0},future=Array(7).fill(0)
- for(const row of rows){
-  count[row.status]++
-  const days=row.due-today
-  if(row.status==='later'&&days<=7)future[days-1]++
- }
- const available=new Set(all.map(r=>r.q.group))
- const subjects=sgSections.map((s,i)=>[i,s]).filter(([i])=>available.has(i))
+ const data=getReviews(),{rows:all,today}=data
+ if(!data.subjects.has(subject))subject=-1
+ const {count,future,later:upcoming,queues}=preview(data)
+ const subjects=sgSections.map((s,i)=>[i,s]).filter(([i])=>data.subjects.has(i))
  const select=field('subject','筛选科目',[[-1,'全部科目'],...subjects],subject)
- const queue=core.reviewQueue(rows,scope)
+ const queue=queues[scope]
  const readyCount=Math.min(batchSize,queue.length)
  const mock=gridState().session?.kind==='mock'
  const pending=gridState().session
  const max=Math.max(1,...future)
  const forecast=future.map((n,i)=>`<span>${n}<i style="height:${n?Math.max(5,n*41/max):2}px"></i>${i?date(i+1).slice(5).replace('-','/'):'明天'}</span>`).join('')
- const upcoming=rows.filter(r=>r.status==='later').sort((a,b)=>a.due-b.due||a.q.no-b.q.no)
  const line=x=>{
   const {q,step,due,status,errors}=x
   const label=status==='wrong'?'待订正':status==='later'?(due-today)+' 天后':due===today?'今天复测':'逾期 '+(today-due)+' 天'
@@ -289,7 +317,7 @@ function reviewPanel(reset=false){
 function launchReview(){
  const g=gridState(),previous=g.session
  if(previous?.kind==='mock')return reviewPanel()
- const items=core.reviewQueue(filteredReviews().rows,scope).slice(0,batchSize).map(x=>x.q)
+ const items=preview().queues[scope].slice(0,batchSize).map(x=>x.q)
  if(!items.length)return reviewPanel()
  sgStart('review',0,items)
  if(g.session!==previous)jump('grid')
@@ -371,7 +399,7 @@ function startMix(){
   seen.add(k+' '+q.text)
   return q
  })
- db.mixRound={items,results:[],elapsed:0,ack:0}
+ db.mixRound={items,results:[],elapsed:0,ack:0,updated:Date.now()}
  saveProgress()
  resumeMix()
 }
@@ -400,6 +428,7 @@ function currentMix(){
  run.retry=r.items
  run.results=r.results
  r.elapsed=Math.max(0,Date.now()-run.start)
+ r.updated=Date.now()
  return r
 }
 function pauseMix(){
@@ -538,15 +567,31 @@ function paint(root){
  }
 }
 function tools(nav,waiting){
- const due=waiting?0:getReviews().due
  const links=[
   ['cloze','pen','语境填词',wordCaption()],
-  ['review','calendar','错题复测',waiting?'题库加载中':due?'国网 · 到期 '+due+' 题':'国网 · 间隔复测'],
+  ['review','calendar','错题复测',waiting?'题库加载中':'国网 · 间隔复测'],
   ['mix','target','弱项混练',mixCaption()]
  ]
  nav.insertAdjacentHTML('beforeend',links.map(([code,ic,title,desc])=>button(code,`<i>${icon(ic,21)}</i><span><b>${title}</b><small>${h(desc)}</small></span>`,'',waiting&&code==='review'?'disabled':'')).join(''))
+ if(!waiting)captionReviews(nav)
 }
-window.CiyuDrills={paint,tools}
+function pending(){
+ const entries=[],c=round(),m=mixRound()
+ if(unfinished(c))entries.push({id:'cloze',title:'语境填词',done:c.answers.length,total:c.items.length,updated:number(c.updated)})
+ if(m)entries.push({id:'mix',title:'弱项混练',done:m.results.length,total:m.items.length,updated:number(m.updated)})
+ return entries
+}
+function resume(id){
+ if(id==='mix')return resumeMix()
+ const c=round()
+ if(!unfinished(c))return clozeOpen()
+ if(wordSources.some(([name])=>name===c.pool))pool=c.pool
+ if(wordKinds.some(([name])=>name===c.kind))kind=c.kind
+ if([5,10,20].includes(c.size))size=c.size
+ // A saved prompt is already addressable by ID. No full-book indexing here.
+ wordQuestion()
+}
+window.CiyuDrills={paint,tools,pending,resume,chapters}
 document.addEventListener('change',e=>{
  const name=e.target.dataset?.drField
  if(name==='pool'){pool=e.target.value;wordSetup()}
@@ -561,7 +606,8 @@ document.addEventListener('click',e=>{
  case 'kind':kind=arg;wordSetup();break
  case 'size':size=Number(arg);wordSetup();break
  case 'begin':startWords();break
- case 'continue':case 'next':wordQuestion();break
+ case 'continue':resume('cloze');break
+ case 'next':wordQuestion();break
  case 'hint':revealHint();break
  case 'submit':answerWord(false);break
  case 'pass':answerWord(true);break

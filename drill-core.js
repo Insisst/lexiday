@@ -85,30 +85,93 @@
   if(!lost(s)||s.wrong||savedPlan(s))return resolve(s,null,day)
   return resolve(s,history(grid,id).get(id),day)
  }
- function reviewRows(grid,index,today=dayNumber()){
-  const rows=[]
-  if(!grid)return rows
-  const states=history(grid)
-  for(const key in grid.stats){
-   const s=grid.stats[key]
-   if(!lost(s))continue
-   const q=index.get(+key)
-   if(!q||q.ungraded||q.fullCredit)continue
-   const {step,due}=resolve(s,states.get(+key),today)
-   const status=step===-1?'wrong':step===gaps.length?'done':due<=today?'due':'later'
-   rows.push({q,step,due,status,errors:s.n-(s.ungraded||0)-s.ok})
+ // The dashboard, chapter drill and retest share a pass over graded history.
+ // Callers can advance in small batches between frames or finish on demand.
+ function reviewIndex(grid,index,today=dayNumber()){
+  const stats=grid?.stats||{},chapters=new Map(),subjects=new Set(),rows=[]
+  let keys,states,pos=0
+  const data={today,chapters,subjects,rows,weakCount:0,due:0,complete:false,advance:scan}
+  function scan(amount=Infinity){
+   if(data.complete)return true
+   if(!keys){
+    keys=Object.keys(stats)
+    states=history(grid||{})
+   }
+   const end=Math.min(keys.length,pos+amount)
+   for(;pos<end;pos++){
+    const id=+keys[pos],s=stats[id],n=s.n-(s.ungraded||0)
+    if(n<=0)continue
+    const q=index.get(id)
+    if(!q||q.ungraded||q.fullCredit)continue
+    const key=q.group+'|'+q.topic
+    let chapter=chapters.get(key)
+    if(!chapter){
+     chapter={key,group:q.group,topic:q.topic,n:0,hit:0,wrong:[],used:0}
+     chapters.set(key,chapter)
+    }
+    chapter.n+=n;chapter.hit+=s.ok;chapter.used++
+    if(s.wrong){
+     if(!chapter.wrong.length)data.weakCount++
+     chapter.wrong.push(q)
+    }
+    if(n<=s.ok)continue
+    const {step,due}=resolve(s,states.get(id),today)
+    const status=step===-1?'wrong':step===gaps.length?'done':due<=today?'due':'later'
+    if(status==='due')data.due++
+    subjects.add(q.group)
+    rows.push({q,step,due,status,errors:n-s.ok})
+   }
+   if(pos===keys.length){data.complete=true;keys=states=null}
+   return data.complete
   }
-  return rows
+  return data
  }
- function reviewQueue(rows,kind){
-  const sorted=status=>rows.filter(x=>x.status===status).sort((a,b)=>a.due-b.due||b.errors-a.errors||a.q.no-b.q.no)
-  if(kind!=='mix')return sorted(kind)
-  const due=sorted('due'),wrong=sorted('wrong'),mix=[]
+ function reviewRows(grid,index,today=dayNumber()){
+  const data=reviewIndex(grid,index,today)
+  data.advance()
+  return data.rows
+ }
+ const earlier=(a,b)=>a.due-b.due||b.errors-a.errors||a.q.no-b.q.no
+ const upcoming=(a,b)=>a.due-b.due||a.q.no-b.q.no
+ function interleave(due,wrong){
+  const mix=[]
   for(let i=0;i<Math.max(due.length,wrong.length);i++){
    if(due[i])mix.push(due[i])
    if(wrong[i])mix.push(wrong[i])
   }
   return mix
+ }
+ function reviewQueue(rows,kind){
+  const sorted=status=>rows.filter(x=>x.status===status).sort(earlier)
+  return kind==='mix'?interleave(sorted('due'),sorted('wrong')):sorted(kind)
+ }
+ // Only a group of 20 and the next 10 dates can be displayed. Keep the same
+ // stable order as a full sort without allocating thousands of unused rows.
+ function keepFirst(a,row,limit,compare){
+  if(a.length===limit&&compare(a[limit-1],row)<=0)return
+  let lo=0,hi=a.length
+  while(lo<hi){
+   const mid=(lo+hi)>>1
+   if(compare(a[mid],row)<=0)lo=mid+1
+   else hi=mid
+  }
+  a.splice(lo,0,row)
+  if(a.length>limit)a.pop()
+ }
+ function reviewPreview(data,subject=-1){
+  const count={wrong:0,due:0,later:0,done:0},future=Array(7).fill(0)
+  const due=[],wrong=[],later=[]
+  for(const row of data.rows){
+   if(subject>=0&&row.q.group!==subject)continue
+   count[row.status]++
+   if(row.status==='later'){
+    const gap=row.due-data.today
+    if(gap<=7)future[gap-1]++
+    keepFirst(later,row,10,upcoming)
+   }else if(row.status==='due')keepFirst(due,row,20,earlier)
+   else if(row.status==='wrong')keepFirst(wrong,row,20,earlier)
+  }
+  return {count,future,later,queues:{due,wrong,mix:interleave(due,wrong).slice(0,20)}}
  }
  // Balance observed error rate, unresolved mistakes and coverage of unseen categories.
  function skills(math,day=dayNumber()){
@@ -142,5 +205,5 @@
   }
   return seq
  }
- globalThis.CiyuDrillCore={clean,blank,prompt,options,dayNumber,gaps,advance,beforeMark,reviewRows,reviewQueue,skills,mixTypes}
+ globalThis.CiyuDrillCore={clean,blank,prompt,options,dayNumber,gaps,advance,beforeMark,reviewIndex,reviewPreview,reviewRows,reviewQueue,skills,mixTypes}
 })()

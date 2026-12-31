@@ -51,6 +51,62 @@ css.textContent=`
 .cyu-box .cyu-opt:not(:disabled):hover{background:#f2f6ff;border-color:#90acf8}
 .cyu-box .cyu-count{font-size:13px;color:#60708c;display:flex;justify-content:space-between}
 .cyu-box progress{width:100%;height:7px;accent-color:#345ece}
+.cyu-track,.cyu-continue,.cyu-cloud,.cyu-start,.cyu-start>span{display:flex;align-items:center}
+.cyu-track{gap:12px;margin-top:16px;min-width:0}
+.cyu-continue,.cyu-cloud{min-height:58px;border:1px solid #dfe7f5;background:#fff;border-radius:15px;overflow:hidden;min-width:0;flex:1}
+.cyu-continue{background:linear-gradient(105deg,#edf3ff,#fff);border-color:#d7e4fe}
+.cyu-start{gap:12px;text-align:left;flex:1;min-width:0;padding:8px 17px;justify-content:flex-start;color:#24488e;line-height:1.45}
+.cyu-start i{width:34px;height:34px;display:grid;place-items:center;background:#375fe1;border-radius:50%;color:#fff;flex:none}
+.cyu-start i svg{fill:currentColor}
+.cyu-start>span{gap:12px;min-width:0}
+.cyu-start b{font-size:15px;font-weight:650}
+.cyu-start small{font-size:13px;color:#56709b;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cyu-start progress{width:min(6vw,86px);height:6px;accent-color:#375fe1;margin-left:auto}
+.cyu-track .cyu-switch,.cyu-track .cyu-now{flex:none;background:transparent;border-left:1px solid #e0e8f6;border-radius:0;min-height:36px;color:#34589e;font-size:14px;gap:6px;padding:6px 15px}
+.cyu-track button:hover{background-color:#eef4ff}
+.cyu-track button:focus-visible{outline:2px solid #476ae2;outline-offset:-3px}
+.cyu-track .onlineStrip{flex:1;min-width:0;background:transparent;border:0;border-radius:0;margin-top:0;min-height:56px;padding:8px 16px}
+.cyu-track .onlineStrip span{white-space:nowrap}
+.cyu-track .onlineStrip small{font-size:13px;color:#64799b}
+.cyu-cloud[data-state=ready] .onlineStrip span{color:#087665;background:#e5f7f0}
+.cyu-cloud[data-state=warn] .onlineStrip span{color:#8a4a12;background:#fff3df}
+.cyu-track .cyu-now:disabled{opacity:.6}
+.cyu-track .cyu-now{min-width:40px}
+.cyu-continue+.cyu-cloud{flex:0 1 auto}
+.cyu-continue+.cyu-cloud small,.cyu-continue+.cyu-cloud .cyu-now b{display:none}
+.cyu-now b{font-weight:550}
+.cyu-box .cyu-tip{text-align:center;color:#61728c;font-size:13px}
+#modal .cyu-box [data-quiz]{width:76%;max-width:275px;padding:10px 31px 10px 10px;font-size:16px}
+#modal .cyu-box [data-quiz-info]{font-size:14px;color:#5a6f89;line-height:1.65}
+#modal .cyu-box [data-quiz-info].empty-source{color:#945019}
+.cyu-tip .cyu-touch{display:none}
+@media(pointer:coarse){.cyu-tip .cyu-touch{display:inline}.cyu-tip .cyu-keys{display:none}}
+@media(prefers-reduced-motion:no-preference){.cyu-now:disabled svg{animation:cyu-refresh 1.2s linear infinite}@keyframes cyu-refresh{to{transform:rotate(360deg)}}}
+@media(max-width:1100px){
+ .cyu-start>span{align-items:start;flex-direction:column;gap:1px}
+ .cyu-start{gap:9px;padding:7px 12px}
+ .cyu-start progress{display:none}
+ .cyu-track .cyu-switch{padding:6px 10px}
+}
+@media(max-width:820px){
+ .cyu-track{gap:8px}
+ .cyu-continue+.cyu-cloud .onlineStrip svg,.cyu-track .onlineStrip small{display:none}
+ .cyu-continue+.cyu-cloud .onlineStrip{padding:5px 10px;flex-direction:column;justify-content:center;gap:2px}
+ .cyu-continue+.cyu-cloud .onlineStrip b{font-size:12px}
+ .cyu-track .cyu-continue+.cyu-cloud .onlineStrip span{padding:0;margin:0;background:transparent;font-size:12px}
+ .cyu-track .cyu-now{padding:7px 10px}
+}
+@media(max-width:530px){
+ .cyu-track .cyu-now b{display:none}
+ .cyu-start i{height:28px;width:28px}
+ .cyu-start b{font-size:14px}
+ .cyu-start small,.cyu-track .cyu-switch,.cyu-continue+.cyu-cloud span{font-size:12px}
+ .cyu-track .cyu-switch svg{display:none}
+ .cyu-track .cyu-switch{padding-inline:8px}
+ .cyu-start{gap:7px;padding-inline:10px}
+ .cyu-continue+.cyu-cloud .onlineStrip{padding-inline:7px}
+}
+@media(max-width:359px){.cyu-start i{display:none}.cyu-track .cyu-switch{font-size:11px}}
 @media(max-width:960px){.cyu-tools button{padding:14px 4px;flex-direction:column;text-align:center;gap:6px}.cyu-tools b{font-size:14px}.cyu-tools small{font-size:12px}.cyu-tools i{width:34px;height:34px;border-radius:11px}}
 `
 document.head.append(css)
@@ -72,6 +128,7 @@ function daily(offset){
 const weekDays=()=>Array.from({length:7},(_,i)=>daily(i-6))
 const active=x=>x.learn+x.review+x.grid+x.math+x.minutes+x.typed+x.analysis+x.quiz+x.cloze>0||db.days[x.key]?.passages||db.days[x.key]?.pk
 function chapters(){
+ if(window.CiyuDrills?.chapters)return window.CiyuDrills.chapters()
  const groups=new Map()
  for(const [id,s] of Object.entries(db.grid?.stats||{})){
   const q=gridIndex.get(+id),n=s.n-(s.ungraded||0)
@@ -85,8 +142,54 @@ function chapters(){
  return [...groups.values()].sort((a,b)=>b.wrong.length-a.wrong.length||a.hit/a.n-b.hit/b.n||b.n-a.n)
 }
 
-function tasks(){
- const d=day(),due=list('due').length
+// Both editions load the same dashboard. Share the due list with its header
+// and task meter for one render only. A subsequent grade always sees new data.
+const countsByPanel=new WeakMap()
+let optimized=false
+function shareReviewList(){
+ if(optimized||!window.studioHeader)return
+ optimized=true
+ const draw=render,oldList=list,drawHeader=studioHeader
+ let state=null,lastHeader
+ list=f=>{
+  if(f==='today'&&state)return state.today??=oldList(f)
+  if(f!=='due')return oldList(f)
+  if(state?.due)return state.due
+  const today=date(),cards=db.cards,buckets=new Map()
+  for(const id of ids){
+   const due=cards[id]?.due
+   if(due==null||due>today)continue
+   if(!buckets.has(due))buckets.set(due,[])
+   buckets.get(due).push(id)
+  }
+  const due=[]
+  for(const key of [...buckets.keys()].sort())due.push(...buckets.get(key))
+  if(state)state.due=due
+  return due
+ }
+ studioHeader=()=>{
+  const key=[date(),page,db.theme,list('due').length].join('|')
+  if(lastHeader===key)return
+  drawHeader()
+  lastHeader=key
+ }
+ render=()=>{
+  if(page==='grid'&&sgActive)return sgMount()
+  const before=state
+  state={}
+  try{
+   const result=draw()
+   if(page==='overview'&&state.due){
+    const hero=document.querySelector('.overview>.ocean')
+    if(hero)countsByPanel.set(hero,state.due.length)
+   }
+   return result
+  }finally{state=before}
+ }
+ if(gridBridge.redraw===draw)gridBridge.redraw=render
+}
+function tasks(due=list('due').length){
+ const d=day()
  return [
   ['新学单词',d.learn.length,goal(),'learnNow'],
   ['到期复习',d.review.length,d.review.length+due,'session:due'],
@@ -95,7 +198,7 @@ function tasks(){
  ].filter(t=>t[2]>0)
 }
 function taskMeter(root){
- const items=tasks(),done=items.filter(t=>t[1]>=t[2]).length
+ const items=tasks(countsByPanel.get(root.querySelector('.ocean'))),done=items.filter(t=>t[1]>=t[2]).length
  const pct=Math.floor(items.reduce((s,t)=>s+Math.min(1,t[1]/t[2]),0)*100/items.length)
  const meter=document.createElement('button')
  meter.className='cyu-meter';meter.dataset.cyu='plan'
@@ -107,11 +210,83 @@ function taskList(){
  panel('今日任务',tasks().map(([title,n,goal],i)=>button('task:'+i,`<span>${title}<small>${n} / ${goal} · ${n>=goal?'目标达成':'还差 '+(goal-n)+(title==='新学单词'||title==='到期复习'?' 词':' 题')}</small><progress value="${Math.min(n,goal)}" max="${goal}"></progress></span><b>${n>=goal?'已完成 ✓':'去练习 ›'}</b>`,'cyu-item',n>=goal?'disabled':'')).join('')+'<p>每个有任务的项目权重相同，超额完成不抵扣其他项目。背词时优先安排到期复习。</p>'+row(button('targets','调整目标')+button('report','查看周报','go')))
 }
 
+function activeGroups(){
+ const result=window.CiyuDrills?.pending()||[],quiz=savedQuiz(),s=db.grid?.session,p=db.papers?.active
+ if(remaining(quiz))result.push({id:'quiz',title:'词义快测',done:quiz.answers.length,total:quiz.items.length,updated:count(quiz.updated)})
+ if(s?.ids?.length){
+  const mock=s.kind==='mock',recite=s.kind==='recite'
+  const done=recite?s.at:mock?s.answers.filter(a=>a.length).length:s.locked.filter(Boolean).length
+  const title=mock?'国网模考':recite?'国网背诵':s.kind==='review'?'错题复测':'国网刷题'
+  if(mock||done<s.ids.length)result.push({id:'grid',title,done,total:s.ids.length,mock,updated:Math.max(count(s.start),count(db.grid.activity?.at(-1)?.[1]))})
+ }
+ if(p&&!p.done&&p.answers?.length)result.push({id:'materials',title:'资料分析',done:p.answers.filter(x=>x!=null).length,total:p.answers.length,updated:0})
+ return result.sort((a,b)=>Number(!!b.mock)-Number(!!a.mock)||b.updated-a.updated)
+}
+function trackBar(root){
+ const entries=activeGroups(),lead=entries[0],account=root.querySelector('.overview>.onlineStrip')
+ if(!lead&&!account)return
+ const bar=document.createElement('div')
+ bar.className='cyu-track'
+ if(lead){
+  const title=lead.mock?'返回国网模考':'继续'+lead.title
+  const label=lead.done===lead.total?'待完成':lead.mock?'已作答':'已完成'
+  const next=button('carry:'+lead.id,`<i>${icon('play',16)}</i><span><b>${title}</b><small>${label} ${lead.done} / ${lead.total}</small></span><progress value="${lead.done}" max="${lead.total}"></progress>`,'cyu-start')
+  const all=entries.length>1?button('queue','共 '+entries.length+' 组'+icon('down',15),'cyu-switch','aria-label="查看所有进行中的练习"'):''
+  bar.innerHTML='<div class="cyu-continue">'+next+all+'</div>'
+ }
+ if(account){
+  const cloud=document.createElement('div')
+  cloud.className='cyu-cloud'
+  account.setAttribute('aria-label',account.querySelector('b')?.textContent||'账号与同步')
+  account.querySelector('b')?.insertAdjacentHTML('afterend','<small data-cyu-saved></small>')
+  cloud.append(account)
+  if(!window.CiyuOnline.local)cloud.insertAdjacentHTML('beforeend',button('sync',icon('swap',16)+'<b>立即同步</b>','cyu-now','aria-label="立即同步" title="立即同步"'))
+  bar.append(cloud)
+ }
+ root.querySelector('.overview>.ocean')?.after(bar)
+ syncLabel()
+}
+function syncLabel(){
+ const cloud=document.querySelector('.cyu-cloud'),api=window.CiyuOnline
+ if(!cloud||!api||api.local)return
+ const {last,busy,pending,error,other}=api.state
+ cloud.dataset.state=error||other?'warn':pending||api.state.deferred?'busy':'ready'
+ const saved=cloud.querySelector('[data-cyu-saved]'),trigger=cloud.querySelector('.cyu-now')
+ if(trigger)trigger.disabled=busy
+ const dt=last?new Date(last):null
+ const time=dt?.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
+ const prefix=dt&&dt.toDateString()!==new Date().toDateString()?dt.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})+' ':''
+ if(saved)saved.textContent=error?'进度暂存本机':other?'有进度需要核对':pending?'正在保存本机更改':dt?'云端更新于 '+prefix+time:''
+}
+async function syncNow(){
+ const api=window.CiyuOnline
+ if(!api||api.state.busy)return
+ if(api.state.other)return action('sgLink:online')
+ const trigger=document.querySelector('.cyu-now')
+ if(trigger)trigger.disabled=true
+ await api.sync()
+ const {pending,other,error,deferred}=api.state
+ notify(error?'暂时无法同步，进度仍在本机':other?'请核对两端进度':deferred?'输入完成后将更新进度':pending?'更改正在同步':'已获取最新进度')
+ syncLabel()
+}
+function queuePanel(){
+ const rows=activeGroups().map(({title,id,done,total,mock})=>button('carry:'+id,
+  `<span>${title}<small>${mock?'模考计时中 · ':''}${done} / ${total}</small><progress value="${done}" max="${total}"></progress></span><b>继续 ›</b>`,'cyu-item')).join('')
+ panel('进行中的练习',rows||'<p>没有未完成的练习。</p>')
+}
+function carry(id){
+ if(!activeGroups().some(g=>g.id===id))return queuePanel()
+ if(id==='quiz')return resumeQuiz()
+ if(id==='grid'||id==='materials')return action(id==='grid'?'sgContinue':'materials')
+ window.CiyuDrills?.resume(id)
+}
+window.addEventListener('ciyu-status',syncLabel)
 
 function mount(){
  const root=document.getElementById('app')
  if(!root)return false
  function update(){
+  shareReviewList()
   window.CiyuDrills?.paint(root)
   const entry=root.querySelector('.overview>.sgEntry')
   if(!entry||root.querySelector('.cyu-tools'))return
@@ -121,29 +296,22 @@ function mount(){
    if(info)info.textContent='正在加载题库，点击后自动进入'
    root.querySelectorAll('[data-do="sgLink:miss"]').forEach(b=>b.disabled=true)
   }
-  const weak=new Set(),records=waiting?null:db.grid?.stats
-  for(const id in records){
-   const s=records[id]
-   if(!s.wrong||s.n===(s.ungraded||0))continue
-   const q=gridIndex.get(+id)
-   if(q)weak.add(q.group+'|'+q.topic)
-  }
-  const weakCount=weak.size
-  const links=[['quiz','book','词义快测',count(day().flashTotal)?'今日 '+count(day().flashTotal)+' 题':'听音 · 辨义'],['gaps','bolt','薄弱章节',weakCount?weakCount+' 章待巩固':'国网专项'],['report','trend','学习周报','近 7 天学了 '+weekDays().filter(active).length+' 天']]
+  const links=[['quiz','book','词义快测',quizCaption()],['gaps','bolt','薄弱章节',waiting?'题库加载中':'国网专项'],['report','trend','学习周报','近 7 天学了 '+weekDays().filter(active).length+' 天']]
   const nav=document.createElement('section')
   nav.className='cyu-tools'
   nav.setAttribute('aria-label','学习与复盘')
   nav.innerHTML=links.map(([code,ic,title,desc])=>button(code,`<i>${icon(ic,21)}</i><span><b>${title}</b><small>${h(desc)}</small></span>`)).join('')
   if(waiting)nav.querySelector('[data-cyu=gaps]').disabled=true
   window.CiyuDrills?.tools(nav,waiting)
-  entry.after(nav);taskMeter(root)
+  entry.after(nav);taskMeter(root);trackBar(root)
  }
  new MutationObserver(update).observe(root,{childList:true})
+ const dialog=document.getElementById('modal')
+ dialog?.addEventListener('close',()=>{
+  if(quizDirty&&!dialog.open&&page==='overview')render()
+  quizDirty=false
+ })
  update();return true
-}
-if(!mount()){
- const observer=new MutationObserver(()=>{if(mount())observer.disconnect()})
- observer.observe(document.body,{childList:true})
 }
 let metric=0,selected=6
 function report(){
@@ -196,30 +364,78 @@ function train(kind){
 }
 
 
-let pool=0,kind=0,size=10,round=null
+let pool=0,kind=0,size=10,round=null,quizDirty=false,poolCounts=[]
 const sources=['今日所学','易错词','收藏词','全部已学','六级词库','快测错词']
 const pools=()=>[list('today'),list('weak'),db.stars,list('learned'),ids,ids.filter(i=>db.flashMistakes?.[i]===true)]
-function setup(){
- const all=pools()
- const settings=[['词源','source',all.map((v,i)=>sources[i]+' · '+v.length+' 词'),pool],['题型','kind',['看英文选词义','看中文选单词','听发音选单词'],kind],['题量','size',['5 题','10 题','20 题'],[5,10,20].indexOf(size)]]
- panel('六级 · 词义快测',settings.map(([name,key,items,chosen])=>`<label>${name}<select style="width:62%" data-quiz="${key}">${items.map((s,i)=>`<option value="${i}" ${chosen===i?'selected':''}>${s}</option>`).join('')}</select></label>`).join('')+
- `<p>每题四选一，答完可重练错词。快测单独计分，不影响原来的复习日期。</p>${total([['今日作答',count(day().flashTotal)],['答对',count(day().flashHit)],['正确率',percent(day().flashHit,day().flashTotal)]])}
- ${row((all[5].length?button('mistakes','错词 '+all[5].length):'')+(round?button('resume',round.at<round.items.length?'继续上次':'上次结果'):'')+button('begin','开始快测','go'))}`)
+const quizTypes=['看英文选词义','看中文选单词','听发音选单词']
+// Keep option order stable after a reload. Store only integer word IDs.
+function savedQuiz(){
+ const r=db.flashRound
+ const valid=i=>Number.isInteger(i)&&i>=0&&i<WORDS.length
+ if(!r||![0,1,2].includes(r.kind)||!Array.isArray(r.items)||!r.items.length||r.items.length>20||
+  !r.items.every(valid)||unique(r.items).length!==r.items.length||!Array.isArray(r.questions)||
+  r.questions.length!==r.items.length||!Array.isArray(r.answers)||r.answers.length>r.items.length)return null
+ for(let j=0;j<r.items.length;j++){
+  const options=r.questions[j]
+  if(!Array.isArray(options)||options.length!==4||!options.every(valid)||unique(options).length!==4||
+   !options.includes(r.items[j])||(j<r.answers.length&&!options.includes(r.answers[j])))return null
+ }
+ return r
 }
-function begin(poolIds){
- const items=shuffle(unique(poolIds)).slice(0,size)
+const remaining=r=>r&&r.answers.length<r.items.length
+function quizCaption(){
+ const r=savedQuiz()
+ return remaining(r)?'继续 · '+r.answers.length+'/'+r.items.length:count(day().flashTotal)?'今日 '+count(day().flashTotal)+' 题':'听音 · 辨义'
+}
+function resumeQuiz(){
+ const r=savedQuiz()
+ if(!r)return setup()
+ if(remaining(r)&&r.kind===2&&!window.speechSynthesis)return notify('此设备不支持语音，请在支持朗读的设备继续')
+ round={...r,at:r.answers.length,miss:r.items.filter((id,i)=>i<r.answers.length&&r.answers[i]!==id)}
+ questionView(true)
+}
+function setup(){
+ const all=pools(),current=savedQuiz(),pending=remaining(current)
+ poolCounts=all.map(a=>a.length)
+ if(!all[pool].length)pool=all[3].length?3:4
+ const resume=pending?row(button('resume',icon('play',16)+' 继续上次 · 已答 '+current.answers.length+' / '+current.items.length,'go'))+
+  '<p>'+quizTypes[current.kind]+' · 以下设置仅在另开一组时生效</p>':''
+ const settings=[['词源','source',all.map((v,i)=>sources[i]+' · '+v.length+' 词'),pool],['题型','kind',quizTypes,kind],['题量','size',['5 题','10 题','20 题'],[5,10,20].indexOf(size)]]
+ panel('六级 · 词义快测',resume+settings.map(([name,key,items,chosen])=>`<label>${name}<select data-quiz="${key}">${items.map((s,i)=>`<option value="${i}" ${chosen===i?'selected':''}>${s}</option>`).join('')}</select></label>`).join('')+
+ `<p data-quiz-info role="status"></p>${total([['今日作答',count(day().flashTotal)],['答对',count(day().flashHit)],['正确率',percent(day().flashHit,day().flashTotal)]])}
+ ${row((all[5].length?button('mistakes','错词 '+all[5].length):'')+(current&&!pending?button('resume','上次结果'):'')+button('begin',pending?'另开一组':'开始快测',pending?'':'go'))}`)
+ updateSetup()
+}
+function updateSetup(){
+ const begin=modal.querySelector('[data-cyu=begin]'),help=modal.querySelector('[data-quiz-info]')
+ if(!begin||!help)return
+ const n=Math.min(size,poolCounts[pool])
+ const silent=kind===2&&!window.speechSynthesis
+ begin.disabled=!n||silent
+ begin.textContent=!n?'暂无单词':silent?'不支持朗读':(remaining(savedQuiz())?'另开一组':'开始快测')+' · '+n+' 题'
+ help.classList.toggle('empty-source',begin.disabled)
+ help.textContent=!n?'「'+sources[pool]+'」里还没有单词，可以换成六级词库。':silent?'这个浏览器无法朗读，请换成看英文或看中文选答案。':'每次作答自动保存，答完可重练错词。快测不改变背词复习日期。'
+}
+function quizOptions(i){
+ const seen=new Set([vocab(i)]),options=[i]
+ const consider=j=>{
+  if(seen.has(vocab(j))||WORDS[j].w===WORDS[i].w)return
+  seen.add(vocab(j));options.push(j)
+ }
+ // Drawing three distractors normally takes three calls, not a full book shuffle.
+ for(let n=0;n<24&&options.length<4;n++)consider(Math.floor(Math.random()*ids.length))
+ for(let j=0;j<ids.length&&options.length<4;j++)consider(j)
+ return shuffle(options)
+}
+function begin(poolIds,amount=size){
+ const items=shuffle(unique(poolIds)).slice(0,amount)
  if(!items.length){notify('这个词源暂时为空，请换一个');return}
  if(kind===2&&!window.speechSynthesis){notify('当前设备无法朗读，请选择其他题型');return}
- round={items,at:0,miss:[],kind,answers:[],questions:items.map(i=>{
-  const seen=new Set([vocab(i)]),options=[i]
-  for(const j of shuffle(ids)){
-   if(seen.has(vocab(j))||WORDS[j].w===WORDS[i].w)continue
-   seen.add(vocab(j));options.push(j)
-   if(options.length===4)break
-  }
-  return shuffle(options)
- })}
- questionView(true)
+ if(remaining(savedQuiz())&&!confirm('另开一组会替换未完成的快测，已答成绩和错词都会保留。继续吗？'))return
+ db.flashRound={items,kind,answers:[],questions:items.map(quizOptions),updated:Date.now()}
+ quizDirty=true
+ save()
+ resumeQuiz()
 }
 function questionView(read=false){
  const r=round,i=r.items[r.at],k=r.kind
@@ -234,13 +450,21 @@ function questionView(read=false){
  <div class="cyu-prompt">${k===2?button('listen',icon('speaker',20)+' 再听一次','link'):h(k?vocab(i):WORDS[i].w)}</div>
  ${options}
  ${answered?`<div aria-live="polite"><b>${choice===i?'答对了':'再记一下'} · ${h(WORDS[i].w)}</b> ${speakBtn(i)}<p>${h(vocab(i))}</p></div>
- ${row(button('next',r.at+1===r.items.length?'查看结果':'下一题','go'))}`:'<p>按 1 – 4 选择答案</p>'}`)
+ ${row(button('next',r.at+1===r.items.length?'查看结果':'下一题','go'))}`:'<p class="cyu-tip"><span class="cyu-keys">1–4 或 A–D 选答案，回车继续</span><span class="cyu-touch">点选答案，关闭后可继续练习</span></p>'}`)
+ if(answered)modal.querySelector('[data-cyu=next]').focus({preventScroll:true})
  if(read&&(k===2||(!k&&db.auto)))say(i)
 }
 function choose(id){
  const r=round,i=r.items[r.at]
  if(i==null||r.answers[r.at]!=null||!r.questions[r.at].includes(id))return
- r.answers.push(id)
+ const current=savedQuiz()
+ if(!current||current.answers.length!==r.at||current.kind!==r.kind||
+  (current.items!==r.items&&JSON.stringify([current.items,current.questions,current.answers])!==JSON.stringify([r.items,r.questions,r.answers]))){
+  notify('快测进度已更新，请继续最新题组')
+  return setup()
+ }
+ r.answers=current.answers
+ r.answers.push(id);current.updated=Date.now();quizDirty=true
  if(!db.flashMistakes||typeof db.flashMistakes!=='object'||Array.isArray(db.flashMistakes))db.flashMistakes={}
  if(id!==i){r.miss.push(i);db.flashMistakes[i]=true}else delete db.flashMistakes[i]
  const d=activeDay()
@@ -248,7 +472,7 @@ function choose(id){
  d.flashHit=count(d.flashHit)+(id===i?1:0)
  save()
  const hint=document.querySelector('[data-cyu=quiz] small')
- if(hint)hint.textContent='今日 '+d.flashTotal+' 题'
+ if(hint)hint.textContent=quizCaption()
  const days=document.querySelector('[data-cyu=report] small')
  if(days)days.textContent='近 7 天学了 '+weekDays().filter(active).length+' 天'
  questionView()
@@ -265,12 +489,16 @@ document.addEventListener('change',e=>{
  if(field==='source')pool=+e.target.value
  if(field==='kind')kind=+e.target.value
  if(field==='size')size=[5,10,20][+e.target.value]
+ if(field)updateSetup()
 })
 document.addEventListener('click',e=>{
  const target=e.target.closest('[data-cyu]')
  if(!target)return
  const [op,arg]=target.dataset.cyu.split(':')
  switch(op){
+ case 'carry':carry(arg);break
+ case 'queue':queuePanel();break
+ case 'sync':syncNow();break
  case 'plan':taskList();break
  case 'task':{const item=tasks()[+arg];if(item){modal.close();action(item[3])}break}
  case 'targets':action('targets');break
@@ -283,18 +511,29 @@ document.addEventListener('click',e=>{
  case 'filter':gapFilter=+arg;gaps();break
  case 'bank':action('sgContinue');break
  case 'train':train(arg);break
- case 'quiz':if(!pools()[pool].length)pool=list('learned').length?3:4;setup();break
+ case 'quiz':setup();break
  case 'begin':begin(pools()[pool]);break
  case 'mistakes':begin(pools()[5]);break
- case 'resume':questionView(true);break
- case 'retry':kind=round.kind;begin(round.miss);break
+ case 'resume':resumeQuiz();break
+ case 'retry':kind=round.kind;begin(round.miss,round.miss.length);break
  case 'listen':say(round.items[round.at]);break
  case 'choice':choose(+arg);break
  case 'next':if(round.answers.length>round.at){round.at++;questionView(true)}break
  }
 })
 document.addEventListener('keydown',e=>{
- if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||!document.querySelector('#modal[open] .cyu-opt'))return
- if(/^[1-4]$/.test(e.key)){e.preventDefault();modal.querySelectorAll('.cyu-opt')[+e.key-1]?.click()}
+ if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey||!document.querySelector('#modal[open] .cyu-opt'))return
+ const key=e.key.toUpperCase()
+ if(/^[1-4A-D]$/.test(key)){
+  e.preventDefault()
+  if(!e.repeat)modal.querySelectorAll('.cyu-opt')['1234ABCD'.indexOf(key)%4]?.click()
+ }else if(key==='ENTER'&&modal.querySelector('[data-cyu=next]')&&!e.target.closest('[data-do]')){
+  e.preventDefault()
+  if(!e.repeat)modal.querySelector('[data-cyu=next]').click()
+ }
 })
+if(!mount()){
+ const observer=new MutationObserver(()=>{if(mount())observer.disconnect()})
+ observer.observe(document.body,{childList:true})
+}
 })()

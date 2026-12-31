@@ -92,7 +92,7 @@ async function open(blob,cache,key,cached=false,parts=null){
  document.head.append(style,sheet)
  el('welcome').remove()
  document.body.innerHTML=html
- const boot=document.createElement('script');boot.src='sync.js?v=learn1';document.body.append(boot);opened=true
+ const boot=document.createElement('script');boot.src='sync.js?v=resume2';document.body.append(boot);opened=true
 }
 function failed(msg){
  message(msg);el('again').hidden=false
@@ -142,7 +142,7 @@ function setChange(on){
  el('changeFields').hidden=!on
  for(const field of el('changeFields').querySelectorAll('input')){field.disabled=!on;field.value=''}
  form.querySelector('h1').textContent=on?'修改密码':'从上次停下的地方继续'
- form.querySelector('p').textContent=on?'请先确认其他设备已同步。修改后需要重新登录。':'个人学习空间 · 使用账号和密码登录，自动同步学习进度。'
+ form.querySelector('p').textContent=on?'请先确认其他设备已同步。修改后需要重新登录。':'登录后，单词和答题进度会在设备间自动同步。'
  form.elements.password.placeholder=on?'输入当前密码':'至少 8 位'
  el('toggleChange').textContent=on?'返回登录':'修改密码'
  el('submitLogin').textContent=on?'保存新密码':'登录'

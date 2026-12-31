@@ -1,15 +1,35 @@
 ;(()=>{
  const {request,email,logout,previous}=window.studyDB
  let key,meta,base=0,pending=false,busy=false,delay,retry,other=null,revision=0,started=false
- let status='连接中',last=0,error='',baseline=null,force=false,rerun=false
+ let status='连接中',last=0,error='',baseline=null,force=false,rerun=false,deferred=false,release
+ let draft=null,tabKey,protectedDraft=false,siblingTimer
  const localFields=['auto','theme','voice','translate','timer']
- const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+ const equal=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b)
  const object=x=>x&&typeof x==='object'&&!Array.isArray(x)
  const union=(a,b)=>[...new Set([...a,...b])]
+ // Equal daily counters can come from two different sets of questions.
+ // Only add the deltas when their underlying attempts are disjoint.
+ function independent(old,a,b){
+  if(!a||!b||a===b)return false
+  const changed=side=>Object.keys(side).filter(k=>side[k]?.n>(old?.[k]?.n||0))
+  const left=new Set(changed(a)),right=changed(b)
+  if(!left.size||!right.length)return false
+  const common=right.filter(k=>left.has(k)).length
+  if(common&&(common!==left.size||common!==right.length))throw Error('overlapping practice')
+  return !common
+ }
  // Merge only edits relative to the shared revision. Incompatible changes require review.
- function merge(old,a,b,path=''){
+ function merge(old,a,b,path='',joint){
   if(equal(old,a))return b
-  if(equal(old,b)||equal(a,b))return a
+  if(equal(old,b))return a
+  if(!path){
+   if(equal(a,b))return a
+   joint={grid:independent(old?.grid?.stats,a?.grid?.stats,b?.grid?.stats),
+    math:independent(old?.math?.skills,a?.math?.skills,b?.math?.skills)}
+  }
+  const countGrid=joint.grid&&/^days(?:\.[^.]+(?:\.(?:grid|sgGraded|sgCorrect|sgFirst))?)?$/.test(path)
+  const countMath=joint.math&&/^math\.daily(?:\.[^.]+(?:\.(?:right|total))?)?$/.test(path)
+  if(path&&!countGrid&&!countMath&&equal(a,b))return a
   if(['stars','grid.favorites','grid.read'].includes(path)||/^days\.[^.]+\.(learn|review)$/.test(path)){
    if(Array.isArray(a)&&Array.isArray(b))return union(a,b).filter(k=>!old?.includes(k)||(a.includes(k)&&b.includes(k)))
   }
@@ -27,6 +47,7 @@
    return [...rows.values()].sort((x,y)=>y.end-x.end).filter(x=>x.kind==='mock'?++mocks<=32:++drills<=12)
   }
   if(path==='cloze.round')throw Error('simultaneous cloze attempts')
+  if(path==='flashRound')throw Error('simultaneous quiz attempts')
   if(path==='mixRound')throw Error('simultaneous arithmetic attempts')
   if(path==='grid.session'){
    // The current exercise pointer can follow this device when the other drill is finished.
@@ -35,12 +56,12 @@
    throw Error('session')
   }
   if(/^cards\.[^.]+$|^grid\.stats\.[^.]+$/.test(path))throw Error('same item')
-  if(/^days\.[^.]+\.[^.]+$/.test(path)&&Number.isInteger(a)&&Number.isInteger(b)&&a>=(old||0)&&b>=(old||0))return a+b-(old||0)
+  if((/^days\.[^.]+\.[^.]+$/.test(path)||countMath)&&Number.isInteger(a)&&Number.isInteger(b)&&a>=(old||0)&&b>=(old||0))return a+b-(old||0)
   if(object(a)&&object(b)&&(old==null||object(old))){
    const out={}
    for(const k of union(Object.keys(a),Object.keys(b))){
     if(['__proto__','constructor','prototype'].includes(k))throw Error('invalid key')
-    const part=merge(old?.[k],a[k],b[k],path?path+'.'+k:k)
+    const part=merge(old?.[k],a[k],b[k],path?path+'.'+k:k,joint)
     if(part!==undefined)out[k]=part
    }
    return out
@@ -58,7 +79,44 @@
   return JSON.stringify(obj)
  }
  const label=()=>online.local?'本机服务':status
- const remember=()=>localStorage.setItem(meta,JSON.stringify({base,pending,last,force}))
+ // localStorage is shared between tabs. Keep each tab's submitted string
+ // until its own write is acknowledged, even if another tab saves first.
+ const localValue=()=>draft??localStorage.getItem(key)
+ function protectDraft(){
+  if(!pending||!draft)return
+  try{
+   sessionStorage.setItem(tabKey,JSON.stringify({base,last,force,raw:draft}))
+   protectedDraft=true
+  }catch{
+   if(started)notify('此标签页的进度尚未同步，请暂时不要关闭')
+  }
+ }
+ function clearDraft(){
+  draft=null
+  if(protectedDraft){
+   try{sessionStorage.removeItem(tabKey)}catch{}
+   protectedDraft=false
+  }
+ }
+ function remember(expected=draft){
+  // Never mark a different tab's newer draft as already saved.
+  if(expected!==null&&expected!==localStorage.getItem(key)){
+   protectDraft()
+   return
+  }
+  localStorage.setItem(meta,JSON.stringify({base,pending,last,force}))
+  if(pending&&protectedDraft)protectDraft()
+ }
+ function siblingSaved(event){
+  if(event.storageArea!==localStorage)return
+  if(event.key===key&&pending&&event.newValue!==draft)protectDraft()
+  if(event.key!==meta||!event.newValue||other||force)return
+  let state
+  try{state=JSON.parse(event.newValue)}catch{return}
+  if(state?.pending||!Number.isSafeInteger(state?.base)||state.base<=base)return
+  clearTimeout(siblingTimer)
+  siblingTimer=setTimeout(()=>{if(!other&&!force&&state.base>base)sync()},75)
+ }
  function display(note,err=''){
   status=note;error=err
   document.querySelectorAll('[data-sync-label]').forEach(el=>el.textContent=label())
@@ -75,15 +133,16 @@
   }
   window.dispatchEvent(new Event('ciyu-status'))
  }
- function dirty(){
+ function dirty(raw=localStorage.getItem(key)){
+  draft=raw
   pending=true;revision++;remember()
   display(other?'版本待核对':'等待同步')
   clearTimeout(delay)
   delay=setTimeout(sync,100)
  }
- function showData(){
+ function showData(raw){
   if(!started)return
-  const loaded=JSON.parse(localStorage.getItem(key))
+  const loaded=JSON.parse(raw)
   if(!loaded)return
   const changed=!equal(db.cards,loaded.cards)
   db={...defaults,...loaded}
@@ -92,33 +151,47 @@
   render()
  }
  function install(remote,raw=remote.raw){
-  if(raw)localStorage.setItem(key,combine(raw))
+  const stored=raw?combine(raw):null
+  if(stored)localStorage.setItem(key,stored)
   baseline=remote.raw??null
-  base=remote.rev;last=remote.updated;pending=raw!==remote.raw;force=false;other=null;remember()
-  if(raw)showData()
+  base=remote.rev;last=remote.updated;pending=raw!==remote.raw;force=false;other=null;deferred=false
+  if(pending)draft=stored
+  else clearDraft()
+  remember(stored)
+  if(stored)showData(stored)
   display(pending?'等待同步':base?'已同步':'已连接')
  }
  function conflict(remote){
-  other=remote
+  deferred=false;other=remote
   display(pending?'版本待核对':'有新进度')
+ }
+ function editing(){
+  return started&&(modal.open||document.activeElement?.matches('textarea,input,[contenteditable=true]'))
+ }
+ function resumeRead(){
+  if(!deferred||other||pending)return
+  clearTimeout(release)
+  // Wait for the new focus target before deciding whether typing has ended.
+  release=setTimeout(()=>{if(deferred&&!other&&!pending&&!editing())sync()},0)
  }
  async function reconcile(remote){
   if(remote.scope!==online.scope||remote.rev<base)throw Error('account or version changed')
   if(remote.rev===base){
    if(!remote.raw&&!pending&&!other&&!error)return
    if(remote.raw)baseline=remote.raw
-   if(pending&&baseline===synced(localStorage.getItem(key)))pending=false
-   other=null;remember();display(pending?'等待同步':base?'已同步':'已连接');return
+   const local=localValue()
+   if(pending&&baseline===synced(local)){pending=false;clearDraft()}
+   other=null;deferred=false;remember(local);display(pending?'等待同步':base?'已同步':'已连接');return
   }
   if(!pending){
-   if(started&&(modal.open||document.activeElement?.matches('textarea,input,[contenteditable=true]')||
-     (page==='grid'&&gridMode==='run'&&db.grid?.session?.kind==='mock'&&!equal(db.grid.session,JSON.parse(remote.raw).grid?.session)))){
+   if(started&&page==='grid'&&gridMode==='run'&&db.grid?.session?.kind==='mock'&&!equal(db.grid.session,JSON.parse(remote.raw).grid?.session)){
     conflict(remote);return
    }
+   if(editing()){deferred=true;display('有新进度');return}
    install(remote);return
   }
   if(!baseline&&base&&!force)baseline=await previous(base)
-  const raw=synced(localStorage.getItem(key))
+  const raw=synced(localValue())
   if(raw===remote.raw||raw===baseline){install(remote);return}
   if(force||(!baseline&&base)){conflict(remote);return}
   let joined
@@ -128,13 +201,14 @@
  }
  async function sync(){
   if(!started)return
+  if(deferred&&!pending&&editing())return
   if(busy){rerun=true;return}
   clearTimeout(delay);clearTimeout(retry)
   busy=true
   try{
    if(pending&&!other){
-    const local=localStorage.getItem(key),raw=synced(local),change=revision
-    if(raw===baseline){pending=false;remember();display('已同步');return}
+    const local=localValue(),raw=synced(local),change=revision
+    if(raw===baseline){pending=false;clearDraft();remember(local);display(deferred?'有新进度':'已同步');if(deferred)resumeRead();return}
     display('同步中')
     let saved
     try{saved=await request('/api/sync',{raw,base})}
@@ -143,9 +217,10 @@
      await reconcile(await request('/api/sync'))
      return
     }
-    baseline=raw;base=saved.rev;last=saved.updated
-    pending=change!==revision||local!==localStorage.getItem(key)
-    force=false;remember();display(pending?'等待同步':'已同步')
+    baseline=raw;base=saved.rev;last=saved.updated;deferred=false
+    pending=change!==revision
+    if(!pending)clearDraft()
+    force=false;remember(pending?draft:local);display(pending?'等待同步':'已同步')
    }else{
     await reconcile(await request('/api/sync?since='+base))
    }
@@ -169,16 +244,18 @@
   }else{
    if(!confirm('用本机进度替换云端版本？当前云端版本将先存到本机快照。'))return
    if(!await snapshot('恢复前',combine(remote.raw)))return notify('无法备份云端版本，未覆盖。')
-   other=null;base=remote.rev;baseline=remote.raw;force=true;dirty();sync()
+   const local=draft??JSON.stringify(db)
+   localStorage.setItem(key,local)
+   other=null;base=remote.rev;baseline=remote.raw;force=true;dirty(local);sync()
   }
  }
  const online=window.CiyuOnline={
   request,email,logout,sync,dirty,resolve,label,
   get storage(){return key},
-  get state(){return {base,pending,busy,other,status,error,last}},
+  get state(){return {base,pending,busy,other,status,error,last,deferred}},
   async replace(raw){
    if(busy||other){notify('请先完成当前同步并核对版本。');return}
-   localStorage.setItem(key,raw);force=true;dirty();location.reload()
+   localStorage.setItem(key,raw);force=true;dirty(raw);location.reload()
   }
  }
  function installLibraryTools(host){
@@ -226,10 +303,8 @@
    return total<=span?group:[select('range','题号范围',0,span,total,first),group]
   }
  }
- // The installed archive predates the fast review list in the standalone build.
- // Keep reuse scoped to a single render so grading and cloud updates are immediate.
- function optimizeLists(){
-  const previousList=list,draw=render
+ // Search the verified catalog without rebuilding the same text for every keystroke.
+ function optimizeSearch(){
   const searchText=new WeakMap()
   let lastQuery='',lastRows,lastPool
   const filterBank=sgMatches
@@ -255,30 +330,6 @@
    lastQuery=query
    return lastRows.slice()
   }
-  let due,today,lastHeader
-  const drawHeader=studioHeader
-  studioHeader=()=>{
-   const next=[date(),page,db.theme,list('due').length].join('|')
-   if(next===lastHeader)return
-   drawHeader()
-   lastHeader=next
-  }
-  list=function(filter){
-   if(filter==='today'&&today)return today
-   if(filter!=='due')return previousList(filter)
-   if(due)return due
-   const key=date()
-   return ids.filter(i=>db.cards[i]?.due<=key).sort((a,b)=>db.cards[a].due.localeCompare(db.cards[b].due))
-  }
-  render=function(){
-   // The study sidebar is hidden throughout grid practice.
-   if(page==='grid'&&sgActive)return sgMount()
-   try{
-    due=list('due')
-    today=previousList('today')
-    return draw()
-   }finally{due=today=null}
-  }
  }
  async function start(){
   const root=document.getElementById('app')
@@ -290,11 +341,21 @@
    const data=first?.data||await request('/api/sync')
    online.scope=data.scope;online.local=data.local
    key='ciyu.cet6.2.user.'+encodeURIComponent(data.scope);meta=key+'.sync'
-   const saved=JSON.parse(localStorage.getItem(meta)||'{}')
+   tabKey=key+'.pending-tab'
+   let saved=JSON.parse(localStorage.getItem(meta)||'{}')
+   try{
+    const retained=JSON.parse(sessionStorage.getItem(tabKey))
+    if(retained&&Number.isSafeInteger(retained.base)&&retained.base>=0&&typeof retained.raw==='string'&&object(JSON.parse(retained.raw))){
+     saved={...retained,pending:true}
+     draft=retained.raw;protectedDraft=true
+    }
+   }catch{/* No readable tab-specific checkpoint; use the shared copy. */}
    base=saved.base||0;pending=!!saved.pending;last=saved.last||0
    force=!!saved.force
    if(base>data.rev)throw Error('revision rollback')
-   if(!pending||!localStorage.getItem(key))install(data)
+   if(draft)localStorage.setItem(key,draft)
+   if(pending)draft=localStorage.getItem(key)
+   if(!pending||!draft)install(data)
    else await reconcile(data)
    const scripts=window.studyDB.scripts
    function load(s){
@@ -355,7 +416,7 @@
     }
     window.CiyuSGCC.bootBank=original
    }else await Promise.all(scripts.map(load))
-   optimizeLists()
+   optimizeSearch()
    window.studyDB.scripts=null;started=true;display(other?'版本待核对':pending?'等待同步':base?'已同步':'已连接')
    if(!pending&&!base&&!other&&localStorage.getItem('ciyu.cet6.2')&&!localStorage.getItem(key+'.migrated')){
     const ok=confirm('本浏览器里有旧版学习记录，当前云端账号尚无进度。将旧记录导入这个账号并同步吗？')
@@ -365,8 +426,12 @@
    if(pending&&!other)sync()
    
    window.addEventListener('online',sync)
+   window.addEventListener('storage',siblingSaved)
+   modal.addEventListener('close',resumeRead)
+   document.addEventListener('focusout',resumeRead)
+   document.addEventListener('click',resumeRead)
    document.addEventListener('visibilitychange',()=>{if(!document.hidden||pending)sync()})
-   window.addEventListener('pagehide',()=>{if(pending&&!other)sync()})
+   window.addEventListener('pagehide',()=>{if(pending){protectDraft();if(!other)sync()}})
    window.addEventListener('focus',sync)
    window.addEventListener('pageshow',e=>{if(e.persisted)sync()})
    setInterval(()=>{if(!document.hidden&&!other)sync()},10000)
