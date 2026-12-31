@@ -38,7 +38,7 @@ async function previous(version_no){
 }
 async function unpack(blob,parts,store){
  try{
-  const worker=new Worker('unpack.js?v=fast1')
+  const worker=new Worker('unpack.js?v=fast2')
   const bank=[]
   let finish
   const catalog=new Promise(resolve=>finish=resolve)
@@ -92,7 +92,7 @@ async function open(blob,cache,key,cached=false,parts=null){
  document.head.append(style,sheet)
  el('welcome').remove()
  document.body.innerHTML=html
- const boot=document.createElement('script');boot.src='sync.js?v=fast1';document.body.append(boot);opened=true
+ const boot=document.createElement('script');boot.src='sync.js?v=fast2';document.body.append(boot);opened=true
 }
 function failed(msg){
  message(msg);el('again').hidden=false

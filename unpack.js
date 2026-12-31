@@ -6,6 +6,23 @@ function png(data){
  const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0))
  return new Blob([bytes],{type:'image/png'})
 }
+// The installed archive bundles the original grid UI. Adapt just its library
+// and statistics calls after verification. Other releases use their own UI.
+function adaptLibrary(source){
+ if(self.CIYU_PARTS?.[0]!=='535e1df7a217e4c7b5c0ecbd33ad9a3e1a3a3e742cde936d6edc691679515e3a')return source
+ const stats=source.indexOf('o=R.sections.map((t,n)=>{let r=R.bank.filter')
+ const endStats=source.indexOf(',s=Array.from({length:90}',stats)
+ const fields=source.indexOf('a=R.sections.filter((e,t)=>n.some',endStats)
+ const endFields=source.indexOf(',{size:c}=e',fields)
+ const type=source.indexOf('n.map(R.type)',endFields)
+ const pager=source.indexOf('(0,I.jsx)(`select`,{"aria-label":`跳转题组`',type)
+ const next=source.indexOf(',/* @__PURE__ */ (0,I.jsxs)(L,{"data-do":`sgPage:`',pager)
+ if([stats,endStats,fields,endFields,type,pager,next].some(i=>i<0))return source
+ return source.slice(0,stats)+'o=R.subjectStats(t)'+source.slice(endStats,fields)+
+  '{subjects:a,years:o,topics:s,types:bankTypes}=R.libraryFields(n,e.subject)'+
+  source.slice(endFields,type)+'bankTypes'+source.slice(type+'n.map(R.type)'.length,pager)+
+  'R.groupSelectors(I.jsx,r.length,c,l)'+source.slice(next)
+}
 async function catalog(content,app){
  // The legacy bundle registers UI components alongside its data loader.
  // Only the loader runs here. No UI is mounted in the worker.
@@ -48,8 +65,9 @@ async function run({blob,parts}){
  const [html,css,sg,code]=data
  const images=[]
  const style=css.replace(/data:image\/png;base64,([a-zA-Z0-9+/=]+)/g,(_,data)=>'__png'+(images.push(png(data))-1)+'__')
+ if(code.length===9)code[7]=adaptLibrary(code[7])
  const scripts=code.map(js)
  if(parts)scripts[6]=parts[1]
- postMessage({page:{html,style,images,sg,scripts}})
+ postMessage({page:{html,style,images,sg:sg+'@media(max-width:640px){.bank-pager [data-sg-filter=range]{order:-1;min-width:100%}}',scripts}})
  await catalog(scripts[6],scripts[7])
 }

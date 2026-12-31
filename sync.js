@@ -179,25 +179,79 @@
    localStorage.setItem(key,raw);force=true;dirty();location.reload()
   }
  }
+ function installLibraryTools(host){
+  let totals
+  host.subjectStats=answered=>{
+   if(!totals){
+    totals=host.sections.map(()=>0)
+    for(const q of host.bank)totals[q.group]++
+   }
+   const rows=host.sections.map((name,i)=>({name,id:name,total:totals[i],attempted:0}))
+   for(const id of answered)rows[host.index.get(+id).group].attempted++
+   return rows
+  }
+  // Only immutable catalog metadata is cached. Answers and notes stay live.
+  const pools=new WeakMap()
+  host.libraryFields=(pool,subject)=>{
+   if(!pools.has(pool)){
+    const bySubject=new Map([['',new Set()]]),dates=new Set(),types=new Set()
+    for(const q of pool){
+     const name=host.sections[q.group]
+     if(!bySubject.has(name))bySubject.set(name,new Set())
+     bySubject.get(name).add(q.topic)
+     bySubject.get('').add(q.topic)
+     types.add(host.type(q))
+     for(const year of q.years||[])dates.add(year.replace(/[一二]批$/,''))
+    }
+    const subjects=host.sections.filter(name=>bySubject.has(name))
+    const years=[...dates].sort((a,b)=>(parseInt(b)||0)-(parseInt(a)||0)||a.localeCompare(b,'zh-CN'))
+    pools.set(pool,{subjects,types,years,bySubject})
+   }
+   const fields=pools.get(pool)
+   return {...fields,topics:fields.bySubject.get(subject)||[]}
+  }
+  host.groupSelectors=(jsx,total,size,offset)=>{
+   const span=size*50,first=Math.floor(offset/span)*span
+   function select(name,label,start,step,end,value){
+    const children=[]
+    for(let n=start;n<end;n+=step){
+     children.push(jsx('option',{value:n,children:`第 ${n+1} – ${Math.min(n+step,total)} 题`},n))
+    }
+    return jsx('select',{'data-sg-filter':name,'aria-label':label,children,value,
+     onChange:e=>host.filterBy({offset:+e.target.value})},name)
+   }
+   const group=select('offset','跳转题组',first,size,Math.min(first+span,total),offset)
+   return total<=span?group:[select('range','题号范围',0,span,total,first),group]
+  }
+ }
  // The installed archive predates the fast review list in the standalone build.
  // Keep reuse scoped to a single render so grading and cloud updates are immediate.
  function optimizeLists(){
   const previousList=list,draw=render
   const searchText=new WeakMap()
+  let lastQuery='',lastRows,lastPool
   const filterBank=sgMatches
   gridBridge.matches=sgMatches=()=>{
    const f=sgFilter
-   if(f.source!=='all'||f.setId||f.edition||f.grading||f.topic||f.subject||f.year||f.batch||f.type||f.state)return filterBank()
+   if(f.grading||f.topic||f.subject||f.year||f.batch||f.type||f.state)return filterBank()
+   const pool=gridBridge.sets.find(v=>v.id===f.setId)?.rows||gridBridge.editions.get(f.edition)?.rows||
+    (f.source==='all'?sgBank:sgSources[f.source]?.rows)
+   if(!pool)return filterBank()
    const query=f.query.trim().toLowerCase()
-   if(!query)return sgBank.slice()
+   if(!query)return pool.slice()
    if(/^(q-|#)?\d+$/.test(query)){
     const q=gridBridge.byNumber.get(Number(query.replace(/^(q-|#)/,'')))
-    return q?[q]:[]
+    return q&&(pool===sgBank||pool.includes(q))?[q]:[]
    }
-   return sgBank.filter(q=>{
+   if(pool===lastPool&&query===lastQuery)return lastRows.slice()
+   const candidates=pool===lastPool&&query.startsWith(lastQuery)?lastRows:pool
+   lastPool=pool
+   lastRows=candidates.filter(q=>{
     if(!searchText.has(q))searchText.set(q,[q.topic,q.prompt,...q.options].join(' ').toLowerCase())
     return searchText.get(q).includes(query)
    })
+   lastQuery=query
+   return lastRows.slice()
   }
   let due,today,lastHeader
   const drawHeader=studioHeader
@@ -215,6 +269,8 @@
    return ids.filter(i=>db.cards[i]?.due<=key).sort((a,b)=>db.cards[a].due.localeCompare(db.cards[b].due))
   }
   render=function(){
+   // The study sidebar is hidden throughout grid practice.
+   if(page==='grid'&&sgActive)return sgMount()
    try{
     due=list('due')
     today=previousList('today')
@@ -250,6 +306,7 @@
    }
    if(window.studyDB.catalog&&scripts.length===9){
     await Promise.all([...scripts.slice(0,6),scripts[7]].map(load))
+    installLibraryTools(gridBridge)
     const original=window.CiyuSGCC.bootBank
     const ready=window.studyDB.catalog.then(async model=>{
      if(!model){
