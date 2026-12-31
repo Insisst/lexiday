@@ -92,7 +92,7 @@ async function open(blob,cache,key,cached=false,parts=null){
  document.head.append(style,sheet)
  el('welcome').remove()
  document.body.innerHTML=html
- const boot=document.createElement('script');boot.src='sync.js?v=fast2';document.body.append(boot);opened=true
+ const boot=document.createElement('script');boot.src='sync.js?v=learn1';document.body.append(boot);opened=true
 }
 function failed(msg){
  message(msg);el('again').hidden=false

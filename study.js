@@ -25,6 +25,7 @@ css.textContent=`
 .cyu-box button{font-size:14px;line-height:1.5;min-height:40px}
 .cyu-box .cyu-bar,.cyu-box .cyu-total{display:flex;gap:7px;margin:14px 0;flex-wrap:wrap}
 .cyu-box .cyu-bar button{flex:1;padding:8px 10px;white-space:nowrap;border-radius:11px;background:#f1f4fa;color:#475877}
+.cyu-box .cyu-bar button[data-cyu^="metric:"]{padding-inline:3px}
 .cyu-box .cyu-bar button[aria-pressed=true],.cyu-box .cyu-bar .go{background:#345ece;color:#fff}
 .cyu-box button:disabled{opacity:.5;cursor:default}
 .cyu-total{padding:15px 6px;background:#eff5ff;border-radius:15px;text-align:center}
@@ -64,12 +65,12 @@ const vocab=i=>WORDS[i]?.d[0]?.[1]||WORDS[i]?.w
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:0
 function daily(offset){
  const key=date(offset),d=db.days[key]||{},m=db.math?.daily?.[key]||{}
- const data={key,learn:d.learn?.length||0,review:d.review?.length||0,grid:d.grid||0,graded:d.sgGraded||0,right:d.sgCorrect||0,math:m.total||0,ok:m.right||0,analysis:d.analysis||0,minutes:(d.rounds||0)*25,typed:d.typed||0,quiz:d.flashTotal||0,hit:d.flashHit||0}
+ const data={key,learn:d.learn?.length||0,review:d.review?.length||0,grid:d.grid||0,graded:d.sgGraded||0,right:d.sgCorrect||0,math:m.total||0,ok:m.right||0,analysis:d.analysis||0,minutes:(d.rounds||0)*25,typed:d.typed||0,quiz:d.flashTotal||0,hit:d.flashHit||0,cloze:d.clozeTotal||0,clozeHit:d.clozeHit||0,clozeHint:d.clozeHint||0}
  for(const k in data)if(k!=="key")data[k]=count(data[k])
  return data
 }
 const weekDays=()=>Array.from({length:7},(_,i)=>daily(i-6))
-const active=x=>x.learn+x.review+x.grid+x.math+x.minutes+x.typed+x.analysis+x.quiz>0||db.days[x.key]?.passages||db.days[x.key]?.pk
+const active=x=>x.learn+x.review+x.grid+x.math+x.minutes+x.typed+x.analysis+x.quiz+x.cloze>0||db.days[x.key]?.passages||db.days[x.key]?.pk
 function chapters(){
  const groups=new Map()
  for(const [id,s] of Object.entries(db.grid?.stats||{})){
@@ -111,6 +112,7 @@ function mount(){
  const root=document.getElementById('app')
  if(!root)return false
  function update(){
+  window.CiyuDrills?.paint(root)
   const entry=root.querySelector('.overview>.sgEntry')
   if(!entry||root.querySelector('.cyu-tools'))return
   const waiting=window.CiyuOnline?.loadingBank
@@ -119,8 +121,9 @@ function mount(){
    if(info)info.textContent='正在加载题库，点击后自动进入'
    root.querySelectorAll('[data-do="sgLink:miss"]').forEach(b=>b.disabled=true)
   }
-  const weak=new Set()
-  for(const [id,s] of Object.entries(db.grid?.stats||{})){
+  const weak=new Set(),records=waiting?null:db.grid?.stats
+  for(const id in records){
+   const s=records[id]
    if(!s.wrong||s.n===(s.ungraded||0))continue
    const q=gridIndex.get(+id)
    if(q)weak.add(q.group+'|'+q.topic)
@@ -132,6 +135,7 @@ function mount(){
   nav.setAttribute('aria-label','学习与复盘')
   nav.innerHTML=links.map(([code,ic,title,desc])=>button(code,`<i>${icon(ic,21)}</i><span><b>${title}</b><small>${h(desc)}</small></span>`)).join('')
   if(waiting)nav.querySelector('[data-cyu=gaps]').disabled=true
+  window.CiyuDrills?.tools(nav,waiting)
   entry.after(nav);taskMeter(root)
  }
  new MutationObserver(update).observe(root,{childList:true})
@@ -145,20 +149,21 @@ let metric=0,selected=6
 function report(){
  const rows=weekDays(),d=rows[selected]
  const sum=k=>rows.reduce((n,x)=>n+x[k],0)
- const values=rows.map(r=>[r.learn+r.review,r.grid,r.math+r.analysis,r.minutes][metric])
+ const values=rows.map(r=>[r.learn+r.review,r.grid,r.math+r.analysis,r.minutes,r.cloze][metric])
  const max=Math.max(1,...values)
  const bars=rows.map((x,i)=>button('day:'+i,`${values[i]}<i style="height:${values[i]?Math.max(4,64*values[i]/max):2}px"></i>${i===6?'今天':x.key.slice(5).replace('-','/')}`,'',`aria-pressed="${selected===i}"`)).join('')
  panel('学习周报',`<div class="cyu-count">${rows[0].key} 至 ${rows[6].key}<b>学习 ${rows.filter(active).length} 天</b></div>
  ${total([['新学词',sum('learn')],['复习词次',sum('review')],['国网题',sum('grid')],['考公题',sum('math')+sum('analysis')]])}
- ${tabs('metric',['六级','国网','考公','专注'],metric)}
+ ${tabs('metric',['六级','国网','考公','专注','填词'],metric)}
  <div class="cyu-charts">${bars}</div>
- <h3>${d.key} · ${['新学与复习','国网答题','速算与资料分析','专注分钟'][metric]}</h3>
- <p>新学 ${d.learn} 词 · 复习 ${d.review} 词 · 跟打 ${d.typed} 词<br>词义快测 ${d.hit}/${d.quiz} 题正确 · 专注 ${d.minutes} 分钟<br>国网 ${d.grid} 题 · 已判分正确率 ${percent(d.right,d.graded)}<br>速算 ${d.math} 题 · 正确率 ${percent(d.ok,d.math)} · 资料分析 ${d.analysis} 题</p>
+ <h3>${d.key} · ${['新学与复习','国网答题','速算与资料分析','专注分钟','语境填词'][metric]}</h3>
+ ${metric===4?total([['本周填词',sum('cloze')],['独立答对率',percent(sum('clozeHit'),sum('cloze'))],['使用提示',sum('clozeHint')]]):''}
+ <p>新学 ${d.learn} 词 · 复习 ${d.review} 词 · 跟打 ${d.typed} 词<br>词义快测 ${d.hit}/${d.quiz} 题正确 · 填词独立答对 ${d.clozeHit}/${d.cloze} 题 · 专注 ${d.minutes} 分钟<br>国网 ${d.grid} 题 · 已判分正确率 ${percent(d.right,d.graded)}<br>速算 ${d.math} 题 · 正确率 ${percent(d.ok,d.math)} · 资料分析 ${d.analysis} 题</p>
  ${row(button('csv','导出周报 CSV')+button('gaps','查看薄弱章节','go'))}`)
 }
 function csv(){
  const rows=weekDays().map(d=>Object.values(d).join(','))
- const url=URL.createObjectURL(new Blob(['\uFEFF日期,新学,复习,国网作答,国网判分,国网正确,速算作答,速算正确,资料分析,专注分钟,跟打,词义快测,快测正确\r\n'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}))
+ const url=URL.createObjectURL(new Blob(['\uFEFF日期,新学,复习,国网作答,国网判分,国网正确,速算作答,速算正确,资料分析,专注分钟,跟打,词义快测,快测正确,语境填词,独立填对,使用提示\r\n'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}))
  const a=document.createElement('a');a.href=url;a.download='词屿周报-'+date()+'.csv';a.click()
  setTimeout(()=>URL.revokeObjectURL(url),5000)
 }

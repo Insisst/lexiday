@@ -26,6 +26,8 @@
    let mocks=0,drills=0
    return [...rows.values()].sort((x,y)=>y.end-x.end).filter(x=>x.kind==='mock'?++mocks<=32:++drills<=12)
   }
+  if(path==='cloze.round')throw Error('simultaneous cloze attempts')
+  if(path==='mixRound')throw Error('simultaneous arithmetic attempts')
   if(path==='grid.session'){
    // The current exercise pointer can follow this device when the other drill is finished.
    if(a&&b&&b.kind!=='mock'&&b.locked?.length&&b.locked.every(Boolean))return a
