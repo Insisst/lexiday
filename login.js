@@ -36,17 +36,63 @@ async function previous(version_no){
  if(error)throw Error('无法读取历史版本')
  return data
 }
-async function open(blob){
- message('正在检查资料和学习进度…')
- await check(blob)
- const [html,css,sg,scripts]=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).json()
- window.studyDB={request,previous,email:account.email,logout,scripts}
+async function unpack(blob,parts,store){
+ try{
+  const worker=new Worker('unpack.js?v=fast1')
+  const bank=[]
+  let finish
+  const catalog=new Promise(resolve=>finish=resolve)
+  return await new Promise((resolve,reject)=>{
+   let delivered=false
+   function stop(model){
+    worker.terminate()
+    finish(model)
+    if(!delivered)reject(Error('后台加载失败'))
+   }
+   worker.onerror=worker.onmessageerror=()=>stop(null)
+   worker.onmessage=({data})=>{
+    if(data.cache){store(data.cache);return}
+    if(data.invalid){resolve(null);stop(null);return}
+    if(data.page){delivered=true;resolve({...data.page,catalog});return}
+    if(data.batch){bank.push(...data.batch);return}
+    stop(data.model?{...data.model,bank}:null)
+   }
+   worker.postMessage({blob,parts})
+  })
+ }catch{
+  if(parts)return null
+  await check(blob)
+  const [html,style,sg,scripts]=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).json()
+  return {html,style,sg,scripts}
+ }
+}
+async function open(blob,cache,key,cached=false,parts=null){
+ message('正在准备词库和学习进度…')
+ const initial=request('/api/sync').then(data=>({data}),error=>({error}))
+ const store=files=>{
+  if(!cache)return
+  Promise.all(files.map((file,i)=>cache.put(key+'.'+i,new Response(file))))
+   .then(()=>cache.delete(key)).catch(()=>{})
+ }
+ const page=await unpack(blob,parts,store)
+ if(!page){
+  if(cached){
+   await Promise.all((parts?[key+'.0',key+'.1']:[key]).map(k=>cache.delete(k)))
+   return location.reload()
+  }
+  return failed('资料包版本不匹配或文件损坏，请重新选择。')
+ }
+
+ if(!cached&&!page.catalog)cache?.put(key,new Response(blob)).catch(()=>{})
+ const {html,sg,scripts,catalog}=page
+ const css=page.style.replace(/__png(\d+)__/g,(_,i)=>URL.createObjectURL(page.images[i]))
+ window.studyDB={request,previous,email:account.email,logout,scripts,initial,catalog}
  const style=document.createElement('style');style.textContent=css
  const sheet=document.createElement('style');sheet.id='sgSheet';sheet.media='not all';sheet.textContent=sg
  document.head.append(style,sheet)
  el('welcome').remove()
  document.body.innerHTML=html
- const boot=document.createElement('script');boot.src='sync.js?v=progress2';document.body.append(boot);opened=true
+ const boot=document.createElement('script');boot.src='sync.js?v=fast1';document.body.append(boot);opened=true
 }
 function failed(msg){
  message(msg);el('again').hidden=false
@@ -61,12 +107,12 @@ async function start(){
 
  const cache=window.caches&&await caches.open('ciyu-'+account.id).catch(()=>null)
  const cacheKey=new URL('private/'+file(),location.href).href
- const cached=await cache?.match(cacheKey)
- if(cached){
-  const blob=await cached.blob()
-  try{await check(blob)}catch{await cache.delete(cacheKey);return location.reload()}
-  return open(blob)
+ if(cache&&window.Worker&&window.CIYU_PARTS){
+  const parts=await Promise.all([0,1].map(async i=>(await cache.match(cacheKey+'.'+i))?.blob())).catch(()=>null)
+  if(parts?.every(Boolean))return open(null,cache,cacheKey,true,parts)
  }
+ const cached=await cache?.match(cacheKey)
+ if(cached)return open(await cached.blob(),cache,cacheKey,true)
  const {data:list,error:err}=await vault.list(user.id,{search:hash})
  if(err)return failed('无法连接私有资料库，请检查存储设置。')
  if(!list.some(item=>item.name===hash+'.bin')){
@@ -87,9 +133,7 @@ async function start(){
  message('正在下载个人学习资料…')
  const {data:blob,error:downloadError}=await vault.download(file())
  if(downloadError)return failed('资料下载失败，请重试。')
- await check(blob)
- await cache?.put(cacheKey,new Response(blob)).catch(()=>{})
- await open(blob)
+ await open(blob,cache,cacheKey)
 }
 el('again').onclick=()=>location.reload()
 el('leave').onclick=logout
@@ -153,7 +197,8 @@ el('send').onclick=async()=>{
   message('正在上传到私有资料库，请保留此页面…')
   const {error}=await vault.upload(file(),new Blob([blob],{type:'application/octet-stream'}),{contentType:'application/octet-stream',upsert:false})
   if(error)return failed('上传失败，请重新连接并检查私有存储权限。')
-  await open(blob)
+  const cache=window.caches&&await caches.open('ciyu-'+account.id).catch(()=>null)
+  await open(blob,cache,new URL('private/'+file(),location.href).href)
  }catch(e){message(e.message)}
  finally{if(el('send'))el('send').disabled=false}
 }

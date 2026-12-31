@@ -113,12 +113,25 @@ function mount(){
  function update(){
   const entry=root.querySelector('.overview>.sgEntry')
   if(!entry||root.querySelector('.cyu-tools'))return
-  const weakCount=chapters().filter(g=>g.wrong.length).length
+  const waiting=window.CiyuOnline?.loadingBank
+  if(waiting){
+   const info=entry.querySelector('small')
+   if(info)info.textContent='正在加载题库，点击后自动进入'
+   root.querySelectorAll('[data-do="sgLink:miss"]').forEach(b=>b.disabled=true)
+  }
+  const weak=new Set()
+  for(const [id,s] of Object.entries(db.grid?.stats||{})){
+   if(!s.wrong||s.n===(s.ungraded||0))continue
+   const q=gridIndex.get(+id)
+   if(q)weak.add(q.group+'|'+q.topic)
+  }
+  const weakCount=weak.size
   const links=[['quiz','book','词义快测',count(day().flashTotal)?'今日 '+count(day().flashTotal)+' 题':'听音 · 辨义'],['gaps','bolt','薄弱章节',weakCount?weakCount+' 章待巩固':'国网专项'],['report','trend','学习周报','近 7 天学了 '+weekDays().filter(active).length+' 天']]
   const nav=document.createElement('section')
   nav.className='cyu-tools'
   nav.setAttribute('aria-label','学习与复盘')
   nav.innerHTML=links.map(([code,ic,title,desc])=>button(code,`<i>${icon(ic,21)}</i><span><b>${title}</b><small>${h(desc)}</small></span>`)).join('')
+  if(waiting)nav.querySelector('[data-cyu=gaps]').disabled=true
   entry.after(nav);taskMeter(root)
  }
  new MutationObserver(update).observe(root,{childList:true})

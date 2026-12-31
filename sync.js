@@ -103,6 +103,7 @@
  async function reconcile(remote){
   if(remote.scope!==online.scope||remote.rev<base)throw Error('account or version changed')
   if(remote.rev===base){
+   if(!remote.raw&&!pending&&!other&&!error)return
    if(remote.raw)baseline=remote.raw
    if(pending&&baseline===synced(localStorage.getItem(key)))pending=false
    other=null;remember();display(pending?'等待同步':base?'已同步':'已连接');return
@@ -130,7 +131,7 @@
   busy=true
   try{
    if(pending&&!other){
-    const raw=synced(localStorage.getItem(key)),change=revision
+    const local=localStorage.getItem(key),raw=synced(local),change=revision
     if(raw===baseline){pending=false;remember();display('已同步');return}
     display('同步中')
     let saved
@@ -141,7 +142,7 @@
      return
     }
     baseline=raw;base=saved.rev;last=saved.updated
-    pending=change!==revision||raw!==synced(localStorage.getItem(key))
+    pending=change!==revision||local!==localStorage.getItem(key)
     force=false;remember();display(pending?'等待同步':'已同步')
    }else{
     await reconcile(await request('/api/sync?since='+base))
@@ -178,11 +179,57 @@
    localStorage.setItem(key,raw);force=true;dirty();location.reload()
   }
  }
+ // The installed archive predates the fast review list in the standalone build.
+ // Keep reuse scoped to a single render so grading and cloud updates are immediate.
+ function optimizeLists(){
+  const previousList=list,draw=render
+  const searchText=new WeakMap()
+  const filterBank=sgMatches
+  gridBridge.matches=sgMatches=()=>{
+   const f=sgFilter
+   if(f.source!=='all'||f.setId||f.edition||f.grading||f.topic||f.subject||f.year||f.batch||f.type||f.state)return filterBank()
+   const query=f.query.trim().toLowerCase()
+   if(!query)return sgBank.slice()
+   if(/^(q-|#)?\d+$/.test(query)){
+    const q=gridBridge.byNumber.get(Number(query.replace(/^(q-|#)/,'')))
+    return q?[q]:[]
+   }
+   return sgBank.filter(q=>{
+    if(!searchText.has(q))searchText.set(q,[q.topic,q.prompt,...q.options].join(' ').toLowerCase())
+    return searchText.get(q).includes(query)
+   })
+  }
+  let due,today,lastHeader
+  const drawHeader=studioHeader
+  studioHeader=()=>{
+   const next=[date(),page,db.theme,list('due').length].join('|')
+   if(next===lastHeader)return
+   drawHeader()
+   lastHeader=next
+  }
+  list=function(filter){
+   if(filter==='today'&&today)return today
+   if(filter!=='due')return previousList(filter)
+   if(due)return due
+   const key=date()
+   return ids.filter(i=>db.cards[i]?.due<=key).sort((a,b)=>db.cards[a].due.localeCompare(db.cards[b].due))
+  }
+  render=function(){
+   try{
+    due=list('due')
+    today=previousList('today')
+    return draw()
+   }finally{due=today=null}
+  }
+ }
  async function start(){
   const root=document.getElementById('app')
   root.textContent='正在读取学习进度…'
   try{
-   const data=await request('/api/sync')
+   const first=await window.studyDB.initial
+   window.studyDB.initial=null
+   if(first?.error)throw first.error
+   const data=first?.data||await request('/api/sync')
    online.scope=data.scope;online.local=data.local
    key='ciyu.cet6.2.user.'+encodeURIComponent(data.scope);meta=key+'.sync'
    const saved=JSON.parse(localStorage.getItem(meta)||'{}')
@@ -192,10 +239,64 @@
    if(!pending||!localStorage.getItem(key))install(data)
    else await reconcile(data)
    const scripts=window.studyDB.scripts
-   await Promise.all(scripts.map(s=>new Promise((ok,no)=>{
-    const script=document.createElement('script');script.async=false
-    script.onload=ok;script.onerror=no;script.src=URL.createObjectURL(new Blob([s],{type:'text/javascript'}));document.body.append(script)
-   })))
+   function load(s){
+    return new Promise((ok,no)=>{
+     const script=document.createElement('script');script.async=false
+     const url=URL.createObjectURL(s instanceof Blob?s:new Blob([s],{type:'text/javascript'}))
+     script.onload=()=>{URL.revokeObjectURL(url);ok()}
+     script.onerror=()=>{URL.revokeObjectURL(url);no(Error('script'))}
+     script.src=url;document.body.append(script)
+    })
+   }
+   if(window.studyDB.catalog&&scripts.length===9){
+    await Promise.all([...scripts.slice(0,6),scripts[7]].map(load))
+    const original=window.CiyuSGCC.bootBank
+    const ready=window.studyDB.catalog.then(async model=>{
+     if(!model){
+      await load(scripts[6])
+      return original(gridBridge)
+     }
+     const {bank,sections,sources,...meta}=model
+     Object.assign(gridBridge,meta)
+     sgSections.push(...sections)
+     gridBridge.byNumber=new Map()
+     for(const q of bank){
+      sgBank.push(q);gridIndex.set(q.id,q);gridBridge.byNumber.set(q.no,q)
+     }
+     const rows=list=>list.rows.map(id=>gridIndex.get(id))
+     for(const [key,list] of Object.entries(sources))sgSources[key].rows=rows(list)
+     for(const list of [...gridBridge.editions.values(),...gridBridge.sets])list.rows=rows(list)
+    })
+    window.studyDB.catalog=null
+    window.CiyuSGCC.bootBank=()=>ready
+    // Migration, timed tests and links need a complete index on first render.
+    if((db.grid&&db.grid.catalog!=='sgcc')||db.grid?.session?.kind==='mock'||location.hash){
+     await ready
+     await load(scripts[8])
+    }else{
+     const mount=sgMount,dispatch=gridAction
+     let resume=false
+     gridBridge.byNumber=new Map()
+     online.loadingBank=true
+     sgMount=()=>{app.textContent='正在整理国网题库，完成后会自动打开…'}
+     gridAction=(act,arg,n)=>{
+      if(!act.startsWith('sg'))return false
+      resume=act==='sgContinue'
+      if(resume||act==='sgLink')return dispatch(act,arg,n)
+      notify('题库正在加载，请稍候')
+      return true
+     }
+     await load(scripts[8])
+     ready.then(()=>{
+      sgMount=mount;gridAction=dispatch;online.loadingBank=false
+      if(page==='grid'&&resume)dispatch('sgContinue')
+      else if(page==='grid'||page==='overview')render()
+      if(location.hash)sgOpenLinked()
+     }).catch(()=>{notify('题库加载失败，请刷新重试')})
+    }
+    window.CiyuSGCC.bootBank=original
+   }else await Promise.all(scripts.map(load))
+   optimizeLists()
    window.studyDB.scripts=null;started=true;display(other?'版本待核对':pending?'等待同步':base?'已同步':'已连接')
    if(!pending&&!base&&!other&&localStorage.getItem('ciyu.cet6.2')&&!localStorage.getItem(key+'.migrated')){
     const ok=confirm('本浏览器里有旧版学习记录，当前云端账号尚无进度。将旧记录导入这个账号并同步吗？')
