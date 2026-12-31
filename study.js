@@ -1,6 +1,17 @@
 ;(()=>{
 const css=document.createElement('style')
 css.textContent=`
+.overview>.ocean{position:relative}
+.ocean .cyu-meter{position:absolute;right:8%;top:50%;transform:translateY(-50%);flex-direction:column;gap:10px;color:#193c71;background:transparent;padding:0}
+.cyu-meter span{display:flex;position:relative;width:144px;aspect-ratio:1;align-items:center;justify-content:center;flex-direction:column;border-radius:100%;background:#ffffff61;box-shadow:0 9px 28px #27569813}
+.cyu-meter svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:8}
+.cyu-meter b{font-size:30px;line-height:1.2}
+.cyu-meter small{font-size:13px;color:#436087}
+.cyu-meter strong{font-size:14px;font-weight:600}
+.cyu-meter:hover strong{text-decoration:underline}
+@media(max-width:920px){.ocean .cyu-meter{right:4%}.cyu-meter span{width:113px}.cyu-meter b{font-size:24px}}
+@media(max-width:690px){.ocean .cyu-meter{top:19px;right:17px;transform:none;background:#ffffffa1;border-radius:16px;padding:5px 10px}.cyu-meter span{display:none}.cyu-meter strong{font-size:12px}}
+@media(max-width:355px){.ocean .cyu-meter{position:static}}
 .cyu-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#e8edf5;border:1px solid #e8edf5;border-radius:18px;overflow:hidden;margin-top:16px}
 .cyu-tools button{padding:16px 20px;display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:13px;background:white;min-width:0}
 .cyu-tools button:hover,.cyu-item:hover{background:#f6f9ff}
@@ -72,6 +83,30 @@ function chapters(){
  }
  return [...groups.values()].sort((a,b)=>b.wrong.length-a.wrong.length||a.hit/a.n-b.hit/b.n||b.n-a.n)
 }
+
+function tasks(){
+ const d=day(),due=list('due').length
+ return [
+  ['新学单词',d.learn.length,goal(),'learnNow'],
+  ['到期复习',d.review.length,d.review.length+due,'session:due'],
+  ['速算练习',count(db.math?.daily?.[date()]?.total),db.mathGoal||10,'fastCalc'],
+  ['国网刷题',count(d.grid),gridState().goal||10,'sgContinue']
+ ].filter(t=>t[2]>0)
+}
+function taskMeter(root){
+ const items=tasks(),done=items.filter(t=>t[1]>=t[2]).length
+ const pct=Math.floor(items.reduce((s,t)=>s+Math.min(1,t[1]/t[2]),0)*100/items.length)
+ const meter=document.createElement('button')
+ meter.className='cyu-meter';meter.dataset.cyu='plan'
+ meter.setAttribute('aria-label','查看今日任务，已完成 '+done+' 项，共 '+items.length+' 项')
+ meter.innerHTML=`<span><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" stroke="#ffffffba"/><circle cx="60" cy="60" r="52" pathLength="100" stroke="#3166db" stroke-linecap="round" stroke-dasharray="${pct} 100" transform="rotate(-90 60 60)" opacity="${pct?1:0}"/></svg><b>${pct}%</b><small>今日进度</small></span><strong>完成 ${done} / ${items.length} 项 ›</strong>`
+ root.querySelector('.ocean')?.append(meter)
+}
+function taskList(){
+ panel('今日任务',tasks().map(([title,n,goal],i)=>button('task:'+i,`<span>${title}<small>${n} / ${goal} · ${n>=goal?'目标达成':'还差 '+(goal-n)+(title==='新学单词'||title==='到期复习'?' 词':' 题')}</small><progress value="${Math.min(n,goal)}" max="${goal}"></progress></span><b>${n>=goal?'已完成 ✓':'去练习 ›'}</b>`,'cyu-item',n>=goal?'disabled':'')).join('')+'<p>每个有任务的项目权重相同，超额完成不抵扣其他项目。背词时优先安排到期复习。</p>'+row(button('targets','调整目标')+button('report','查看周报','go')))
+}
+
+
 function mount(){
  const root=document.getElementById('app')
  if(!root)return false
@@ -84,7 +119,7 @@ function mount(){
   nav.className='cyu-tools'
   nav.setAttribute('aria-label','学习与复盘')
   nav.innerHTML=links.map(([code,ic,title,desc])=>button(code,`<i>${icon(ic,21)}</i><span><b>${title}</b><small>${h(desc)}</small></span>`)).join('')
-  entry.after(nav)
+  entry.after(nav);taskMeter(root)
  }
  new MutationObserver(update).observe(root,{childList:true})
  update();return true
@@ -218,6 +253,9 @@ document.addEventListener('click',e=>{
  if(!target)return
  const [op,arg]=target.dataset.cyu.split(':')
  switch(op){
+ case 'plan':taskList();break
+ case 'task':{const item=tasks()[+arg];if(item){modal.close();action(item[3])}break}
+ case 'targets':action('targets');break
  case 'report':selected=6;metric=0;report();break
  case 'metric':metric=+arg;report();break
  case 'day':selected=+arg;report();break
