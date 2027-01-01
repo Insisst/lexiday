@@ -121,12 +121,12 @@ const vocab=i=>WORDS[i]?.d[0]?.[1]||WORDS[i]?.w
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:0
 function daily(offset){
  const key=date(offset),d=db.days[key]||{},m=db.math?.daily?.[key]||{}
- const data={key,learn:d.learn?.length||0,review:d.review?.length||0,grid:d.grid||0,graded:d.sgGraded||0,right:d.sgCorrect||0,math:m.total||0,ok:m.right||0,analysis:d.analysis||0,minutes:(d.rounds||0)*25,typed:d.typed||0,quiz:d.flashTotal||0,hit:d.flashHit||0,cloze:d.clozeTotal||0,clozeHit:d.clozeHit||0,clozeHint:d.clozeHint||0}
+ const data={key,learn:d.learn?.length||0,review:d.review?.length||0,grid:d.grid||0,graded:d.sgGraded||0,right:d.sgCorrect||0,math:m.total||0,ok:m.right||0,analysis:d.analysis||0,minutes:(d.rounds||0)*25,typed:d.typed||0,quiz:d.flashTotal||0,hit:d.flashHit||0,cloze:d.clozeTotal||0,clozeHit:d.clozeHit||0,clozeHint:d.clozeHint||0,spell:d.tries||0,spelled:d.correct||0}
  for(const k in data)if(k!=="key")data[k]=count(data[k])
  return data
 }
 const weekDays=()=>Array.from({length:7},(_,i)=>daily(i-6))
-const active=x=>x.learn+x.review+x.grid+x.math+x.minutes+x.typed+x.analysis+x.quiz+x.cloze>0||db.days[x.key]?.passages||db.days[x.key]?.pk
+const active=x=>x.learn+x.review+x.grid+x.math+x.minutes+x.typed+x.analysis+x.quiz+x.cloze+x.spell>0||db.days[x.key]?.passages||db.days[x.key]?.pk
 function chapters(){
  if(window.CiyuDrills?.chapters)return window.CiyuDrills.chapters()
  const groups=new Map()
@@ -212,6 +212,7 @@ function taskList(){
 
 function activeGroups(){
  const result=window.CiyuDrills?.pending()||[],quiz=savedQuiz(),s=db.grid?.session,p=db.papers?.active
+ if(window.CiyuFlow)result.push(...window.CiyuFlow.pending())
  if(remaining(quiz))result.push({id:'quiz',title:'词义快测',done:quiz.answers.length,total:quiz.items.length,updated:count(quiz.updated)})
  if(s?.ids?.length){
   const mock=s.kind==='mock',recite=s.kind==='recite'
@@ -277,6 +278,7 @@ function queuePanel(){
 function carry(id){
  if(!activeGroups().some(g=>g.id===id))return queuePanel()
  if(id==='quiz')return resumeQuiz()
+ if(id==='word1'||id==='word2')return window.CiyuFlow.resume(Number(id.at(-1)))
  if(id==='grid'||id==='materials')return action(id==='grid'?'sgContinue':'materials')
  window.CiyuDrills?.resume(id)
 }
@@ -288,6 +290,7 @@ function mount(){
  function update(){
   shareReviewList()
   window.CiyuDrills?.paint(root)
+  window.CiyuFlow?.paint(root)
   const entry=root.querySelector('.overview>.sgEntry')
   if(!entry||root.querySelector('.cyu-tools'))return
   const waiting=window.CiyuOnline?.loadingBank
@@ -326,12 +329,12 @@ function report(){
  <div class="cyu-charts">${bars}</div>
  <h3>${d.key} · ${['新学与复习','国网答题','速算与资料分析','专注分钟','语境填词'][metric]}</h3>
  ${metric===4?total([['本周填词',sum('cloze')],['独立答对率',percent(sum('clozeHit'),sum('cloze'))],['使用提示',sum('clozeHint')]]):''}
- <p>新学 ${d.learn} 词 · 复习 ${d.review} 词 · 跟打 ${d.typed} 词<br>词义快测 ${d.hit}/${d.quiz} 题正确 · 填词独立答对 ${d.clozeHit}/${d.cloze} 题 · 专注 ${d.minutes} 分钟<br>国网 ${d.grid} 题 · 已判分正确率 ${percent(d.right,d.graded)}<br>速算 ${d.math} 题 · 正确率 ${percent(d.ok,d.math)} · 资料分析 ${d.analysis} 题</p>
+ <p>新学 ${d.learn} 词 · 复习 ${d.review} 词 · 跟打 ${d.typed} 词<br>拼写与听写 ${d.spelled}/${d.spell} 词正确 · 词义快测 ${d.hit}/${d.quiz} 题正确 · 填词独立答对 ${d.clozeHit}/${d.cloze} 题 · 专注 ${d.minutes} 分钟<br>国网 ${d.grid} 题 · 已判分正确率 ${percent(d.right,d.graded)}<br>速算 ${d.math} 题 · 正确率 ${percent(d.ok,d.math)} · 资料分析 ${d.analysis} 题</p>
  ${row(button('csv','导出周报 CSV')+button('gaps','查看薄弱章节','go'))}`)
 }
 function csv(){
  const rows=weekDays().map(d=>Object.values(d).join(','))
- const url=URL.createObjectURL(new Blob(['\uFEFF日期,新学,复习,国网作答,国网判分,国网正确,速算作答,速算正确,资料分析,专注分钟,跟打,词义快测,快测正确,语境填词,独立填对,使用提示\r\n'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}))
+ const url=URL.createObjectURL(new Blob(['\uFEFF日期,新学,复习,国网作答,国网判分,国网正确,速算作答,速算正确,资料分析,专注分钟,跟打,词义快测,快测正确,语境填词,独立填对,使用提示,拼写与听写,拼听正确\r\n'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}))
  const a=document.createElement('a');a.href=url;a.download='词屿周报-'+date()+'.csv';a.click()
  setTimeout(()=>URL.revokeObjectURL(url),5000)
 }

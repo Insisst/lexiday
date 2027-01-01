@@ -2,7 +2,8 @@
  const {request,email,logout,previous}=window.studyDB
  let key,meta,base=0,pending=false,busy=false,delay,retry,other=null,revision=0,started=false
  let status='连接中',last=0,error='',baseline=null,force=false,rerun=false,deferred=false,release
- let draft=null,tabKey,protectedDraft=false,siblingTimer
+ let draft=null,prepared=null,tabKey,protectedDraft=false,siblingTimer
+ let waitingSince=null,backoff=0
  const localFields=['auto','theme','voice','translate','timer']
  const equal=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b)
  const object=x=>x&&typeof x==='object'&&!Array.isArray(x)
@@ -24,12 +25,16 @@
   if(equal(old,b))return a
   if(!path){
    if(equal(a,b))return a
+   const written=side=>[1,2].filter(m=>!equal(side?.wordRounds?.[m],old?.wordRounds?.[m])&&side?.wordRounds?.[m]?.results?.length)
+   const left=written(a),right=written(b)
    joint={grid:independent(old?.grid?.stats,a?.grid?.stats,b?.grid?.stats),
+    spell:left.length&&right.length&&!left.some(m=>right.includes(m)),
     math:independent(old?.math?.skills,a?.math?.skills,b?.math?.skills)}
   }
   const countGrid=joint.grid&&/^days(?:\.[^.]+(?:\.(?:grid|sgGraded|sgCorrect|sgFirst))?)?$/.test(path)
   const countMath=joint.math&&/^math\.daily(?:\.[^.]+(?:\.(?:right|total))?)?$/.test(path)
-  if(path&&!countGrid&&!countMath&&equal(a,b))return a
+  const countWords=joint.spell&&/^days(?:\.[^.]+(?:\.(?:tries|correct))?)?$/.test(path)
+  if(path&&!countGrid&&!countMath&&!countWords&&equal(a,b))return a
   if(['stars','grid.favorites','grid.read'].includes(path)||/^days\.[^.]+\.(learn|review)$/.test(path)){
    if(Array.isArray(a)&&Array.isArray(b))return union(a,b).filter(k=>!old?.includes(k)||(a.includes(k)&&b.includes(k)))
   }
@@ -48,6 +53,7 @@
   }
   if(path==='cloze.round')throw Error('simultaneous cloze attempts')
   if(path==='flashRound')throw Error('simultaneous quiz attempts')
+  if(/^wordRounds\.[12]$/.test(path))throw Error('simultaneous spelling attempts')
   if(path==='mixRound')throw Error('simultaneous arithmetic attempts')
   if(path==='grid.session'){
    // The current exercise pointer can follow this device when the other drill is finished.
@@ -69,9 +75,62 @@
   throw Error('conflicting edits')
  }
  function synced(raw){
+  if(raw===draft&&prepared!==null)return prepared
   const obj=JSON.parse(raw)
   for(const k of localFields)delete obj[k]
   return JSON.stringify(obj)
+ }
+ // Preserve the same JSON shape on disk and over RPC. Build both documents
+ // in one pass and reuse only the portion known to be unchanged during a
+ // word rating or a move between ungraded options in the question bank.
+ function installSaves(){
+  let cache=null,unchanged=false
+  function safe(fn,check){
+   return function(...args){
+    const before=unchanged
+    unchanged=!check||check(args[0])
+    try{return fn.apply(this,args)}finally{unchanged=before}
+   }
+  }
+  rate=safe(rate)
+  submit=safe(submit)
+  const mark=sgMark
+  sgMark=function(...args){
+   cache=null
+   return mark.apply(this,args)
+  }
+  const grid=()=>{gridAction=safe(gridAction,key=>['sgPick','sgMove','sgFlag'].includes(key))}
+  if(online.loadingBank)gridBridge.ready.then(grid,()=>{})
+  else grid()
+  function gridJSON(g){
+   const parts=[]
+   for(const k of Object.keys(g)){
+    const value=g[k]
+    let text
+    if(k==='stats'&&object(value)){
+     if(!unchanged||cache?.stats!==value)cache={stats:value,text:JSON.stringify(value)}
+     text=cache.text
+    }else text=JSON.stringify(value)
+    if(text!==undefined)parts.push(JSON.stringify(k)+':'+text)
+   }
+   return '{'+parts.join(',')+'}'
+  }
+  save=()=>{
+   const fields=[],device=[]
+   for(const k of Object.keys(db)){
+    const value=db[k]
+    const text=k==='grid'&&object(value)?gridJSON(value):JSON.stringify(value)
+    if(text!==undefined)(localFields.includes(k)?device:fields).push(JSON.stringify(k)+':'+text)
+   }
+   const body=fields.join(','),cloud='{'+body+'}'
+   const raw='{'+body+(fields.length&&device.length?',':'')+device.join(',')+'}'
+   try{localStorage.setItem(key,raw)}
+   catch{alert('进度未保存，请立即在设置中导出进度文件。');return false}
+   dirty(raw,cloud)
+   snapshot(date(),raw)
+   return true
+  }
+  gridBridge.save=save
  }
  function combine(raw){
   const obj=JSON.parse(raw),here=JSON.parse(localStorage.getItem(key)||'{}')
@@ -92,7 +151,8 @@
   }
  }
  function clearDraft(){
-  draft=null
+  draft=prepared=null
+  waitingSince=null
   if(protectedDraft){
    try{sessionStorage.removeItem(tabKey)}catch{}
    protectedDraft=false
@@ -133,19 +193,29 @@
   }
   window.dispatchEvent(new Event('ciyu-status'))
  }
- function dirty(raw=localStorage.getItem(key)){
-  draft=raw
-  pending=true;revision++;remember()
-  display(other?'版本待核对':'等待同步')
+ function scheduleWrite(){
   clearTimeout(delay)
-  delay=setTimeout(sync,100)
+  if(other||backoff||busy)return
+  // Each button press is already durable locally. Batch short bursts while
+  // guaranteeing a write attempt during continuous study on a healthy link.
+  const now=performance.now()
+  waitingSince??=now
+  const idle=draft?.length>180000?880:450
+  delay=setTimeout(sync,Math.max(0,Math.min(idle,waitingSince+2400-now)))
+ }
+ function dirty(raw=localStorage.getItem(key),cloud=null){
+  draft=raw;prepared=cloud
+  pending=true;revision++;remember()
+  if(!backoff)display(other?'版本待核对':'等待同步')
+  scheduleWrite()
  }
  function showData(raw){
   if(!started)return
   const loaded=JSON.parse(raw)
   if(!loaded)return
-  const changed=!equal(db.cards,loaded.cards)
+  const previous=db,changed=!equal(db.cards,loaded.cards)
   db={...defaults,...loaded}
+  window.CiyuFlow?.incoming(previous)
   if(changed&&!mode&&!focusSet)resetCard()
   if(page==='grid'&&gridMode==='run'&&!db.grid?.session)gridMode='desk'
   render()
@@ -155,7 +225,7 @@
   if(stored)localStorage.setItem(key,stored)
   baseline=remote.raw??null
   base=remote.rev;last=remote.updated;pending=raw!==remote.raw;force=false;other=null;deferred=false
-  if(pending)draft=stored
+  if(pending){draft=stored;prepared=null}
   else clearDraft()
   remember(stored)
   if(stored)showData(stored)
@@ -204,7 +274,7 @@
   if(deferred&&!pending&&editing())return
   if(busy){rerun=true;return}
   clearTimeout(delay);clearTimeout(retry)
-  busy=true
+  busy=true;waitingSince=null
   try{
    if(pending&&!other){
     const local=localValue(),raw=synced(local),change=revision
@@ -226,10 +296,15 @@
    }
   }catch(e){
    display('同步暂停','暂时无法同步，进度保留在本机')
-   retry=setTimeout(sync,6500)
+   backoff=Math.min(60000,backoff?backoff*2:3500)
+   retry=setTimeout(sync,backoff)
   }finally{
    busy=false
-   if(!error&&(rerun||pending&&!other))delay=setTimeout(sync,100)
+   if(!error){
+    backoff=0
+    if(rerun)delay=setTimeout(sync,80)
+    else if(pending&&!other)scheduleWrite()
+   }
    rerun=false
    window.dispatchEvent(new Event('ciyu-status'))
   }
@@ -417,6 +492,7 @@
     window.CiyuSGCC.bootBank=original
    }else await Promise.all(scripts.map(load))
    optimizeSearch()
+   installSaves()
    window.studyDB.scripts=null;started=true;display(other?'版本待核对':pending?'等待同步':base?'已同步':'已连接')
    if(!pending&&!base&&!other&&localStorage.getItem('ciyu.cet6.2')&&!localStorage.getItem(key+'.migrated')){
     const ok=confirm('本浏览器里有旧版学习记录，当前云端账号尚无进度。将旧记录导入这个账号并同步吗？')
@@ -434,7 +510,7 @@
    window.addEventListener('pagehide',()=>{if(pending){protectDraft();if(!other)sync()}})
    window.addEventListener('focus',sync)
    window.addEventListener('pageshow',e=>{if(e.persisted)sync()})
-   setInterval(()=>{if(!document.hidden&&!other)sync()},10000)
+   setInterval(()=>{if(!document.hidden&&!other&&!busy&&!backoff&&!pending)sync()},10000)
   }catch(e){
    root.textContent='无法打开在线学习记录。请检查网络、登录状态和浏览器存储。 '
    const leave=document.createElement('button');leave.textContent='退出账号';leave.onclick=logout;root.append(leave);const b=document.createElement('button');b.textContent='重新连接';b.onclick=()=>location.reload();root.append(b)
